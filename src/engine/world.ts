@@ -5,18 +5,25 @@ import type { RiderRig } from '../entities/rider';
 import { createTrackSegment, type Segment } from '../procedural/track';
 import { animateRider } from '../animations/motion';
 import { updateCamera } from '../camera/follow';
-import { createBursts, createTrail } from '../effects/particles';
+import {
+  createBursts,
+  createTrail,
+  type BurstSystem,
+  type TrailSystem,
+} from '../effects/particles';
+import { disposeTrackResources } from '../procedural/track';
 import { LANE_SPACING, SEGMENT_LENGTH } from '../config/game';
 import type { PowerUpTimers, Side, TrackItem } from '../types/game';
 import { trackCenterAt, trackHeightAt } from '../procedural/path';
 import { smooth } from '../utils/math';
 import type { RiderAnimation } from '../animations/motion';
-import { loadCharacterModel } from '../entities/model';
+import { hasLocalCharacterModel, loadCharacterModel } from '../entities/model';
 import type { MotionState } from '../gameplay/rules';
 import type { GravityZone } from '../types/game';
 import { TrackGenerator } from '../procedural/generator';
 import { ObjectPool } from '../procedural/pool';
 import { environmentConfig } from '../environments/config';
+import { GRAPHICS_PRESETS, type GraphicsQuality } from '../config/graphics';
 
 export class World {
   readonly renderer: THREE.WebGLRenderer;
@@ -27,16 +34,37 @@ export class World {
   private generator = new TrackGenerator(0x5a17c0de);
   readonly rider: THREE.Group;
   private readonly rig: RiderRig;
-  private readonly trail: (x: number, y: number, dt: number) => void;
-  private readonly bursts: (
-    x: number,
-    y: number,
-    z: number,
-    color: number,
-    dt: number,
-  ) => void;
+  private readonly trail: TrailSystem;
+  private readonly bursts: BurstSystem;
   private sky: SkyEnvironment;
   private environment = 0;
+  private graphicsQuality: GraphicsQuality = 'auto';
+  private segmentLimit = 14;
+  private devicePixelRatio = 1;
+  private adaptiveFrameTime = 0;
+  private adaptiveWindow = 0;
+  private adaptiveSampleCount = 0;
+  private readonly hiddenInstanceMatrix = new THREE.Matrix4().makeScale(
+    0,
+    0,
+    0,
+  );
+  private readonly dirtyItemBatches = new Set<THREE.InstancedMesh>();
+  private readonly speedLineDummy = new THREE.Object3D();
+  private readonly gravityObstacles: TrackItem[] = [];
+  private readonly gravityResult = {
+    zone: undefined as GravityZone | undefined,
+    obstacles: this.gravityObstacles,
+  };
+  private readonly gravityZoneResult: GravityZone = {
+    start: 0,
+    end: 0,
+    upperLanes: [],
+    safe: false,
+    route: 'upper',
+  };
+  contextAvailable = true;
+  onContextChange: (available: boolean) => void = () => undefined;
   previewMode: 'rider' | 'board' = 'rider';
   shieldActive = false;
   private effectsEnabled = true;
@@ -56,20 +84,30 @@ export class World {
   private gravityRoll = 0;
   private reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)')
     .matches;
-  constructor(container: HTMLElement, boardIndex: number) {
+  constructor(
+    container: HTMLElement,
+    boardIndex: number,
+    environment = 0,
+    quality: GraphicsQuality = 'auto',
+  ) {
+    this.environment = environment;
+    this.graphicsQuality = quality;
+    this.segmentLimit = GRAPHICS_PRESETS[quality].activeSegments;
     this.renderer = new THREE.WebGLRenderer({
-      antialias: true,
+      antialias: false,
       powerPreference: 'high-performance',
       alpha: false,
     });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    this.devicePixelRatio = Math.max(1, window.devicePixelRatio || 1);
+    this.renderer.setPixelRatio(this.pixelRatioForQuality(quality));
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.04;
-    this.renderer.shadowMap.enabled = true;
-    this.renderer.shadowMap.type = THREE.PCFShadowMap;
+    this.configureShadows(quality);
     container.appendChild(this.renderer.domElement);
-    this.sky = createSky(this.scene);
+    this.sky = createSky(this.scene, environment);
+    this.sky.setQuality(quality);
+    this.configureShadows(quality);
     const rider = createRider(boardIndex);
     this.rig = rider;
     this.rider = rider.group;
@@ -96,24 +134,115 @@ export class World {
       28,
     );
     this.speedLines.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    for (let i = 0; i < 28; i++) {
+      this.speedLineDummy.position.set(
+        (((i * 17) % 23) - 11) * 0.7,
+        (((i * 13) % 17) - 8) * 0.55,
+        -3 - (i % 7) * 2,
+      );
+      this.speedLineDummy.scale.set(1, 1, 0.5);
+      this.speedLineDummy.updateMatrix();
+      this.speedLines.setMatrixAt(i, this.speedLineDummy.matrix);
+    }
+    this.speedLines.instanceMatrix.needsUpdate = true;
     this.scene.add(this.speedLines);
     this.landRing.rotation.x = -Math.PI / 2;
     this.landRing.visible = false;
     this.scene.add(this.landRing);
     this.scene.add(this.rider);
-    void loadCharacterModel().then((loaded) => {
-      if (!loaded) return;
-      loaded.scene.scale.setScalar(1);
-      loaded.scene.position.y = -0.02;
-      this.rider.add(loaded.scene);
-    });
+    if (hasLocalCharacterModel()) {
+      const idleWindow = window as Window & {
+        requestIdleCallback?: (
+          callback: () => void,
+          options?: { timeout: number },
+        ) => number;
+      };
+      const loadOptionalModel = (): void => {
+        void loadCharacterModel().then((loaded) => {
+          if (!loaded) return;
+          loaded.scene.scale.setScalar(1);
+          loaded.scene.position.y = -0.02;
+          this.rider.add(loaded.scene);
+        });
+      };
+      if (idleWindow.requestIdleCallback)
+        idleWindow.requestIdleCallback(loadOptionalModel, { timeout: 2500 });
+      else window.setTimeout(loadOptionalModel, 1200);
+    }
     this.trail = createTrail(this.scene);
     this.bursts = createBursts(this.scene);
+    this.trail.setQuality(GRAPHICS_PRESETS[quality].instanceRatio);
+    this.bursts.setQuality(GRAPHICS_PRESETS[quality].instanceRatio);
+    this.segmentLimit = GRAPHICS_PRESETS[quality].activeSegments;
+    while (this.segments.length > this.segmentLimit) {
+      const segment = this.segments.pop();
+      if (segment) this.removeSegment(segment);
+    }
+    while (this.segments.length < this.segmentLimit) this.addSegment();
     this.camera.position.set(0, 4, 10);
     this.resize();
     window.addEventListener('resize', this.resize);
+    this.renderer.domElement.addEventListener(
+      'webglcontextlost',
+      this.handleContextLost,
+    );
+    this.renderer.domElement.addEventListener(
+      'webglcontextrestored',
+      this.handleContextRestored,
+    );
     this.reset();
   }
+  private pixelRatioForQuality(quality: GraphicsQuality): number {
+    return Math.min(
+      this.devicePixelRatio,
+      quality === 'auto'
+        ? Math.min(GRAPHICS_PRESETS.auto.pixelRatio, 1.5)
+        : GRAPHICS_PRESETS[quality].pixelRatio,
+    );
+  }
+  private configureShadows(quality: GraphicsQuality): void {
+    const preset = GRAPHICS_PRESETS[quality];
+    this.renderer.shadowMap.enabled = preset.shadows;
+    this.renderer.shadowMap.type =
+      quality === 'high' ? THREE.PCFSoftShadowMap : THREE.PCFShadowMap;
+    for (const object of this.scene.children)
+      if (object instanceof THREE.DirectionalLight) {
+        if (
+          !object.shadow.mapSize.equals({
+            x: preset.shadowMapSize,
+            y: preset.shadowMapSize,
+          })
+        ) {
+          object.shadow.map?.dispose();
+          object.shadow.map = null;
+        }
+        object.shadow.mapSize.set(preset.shadowMapSize, preset.shadowMapSize);
+        object.shadow.needsUpdate = true;
+      }
+  }
+  private applyQuality(quality: GraphicsQuality): void {
+    this.graphicsQuality = quality;
+    this.configureShadows(quality);
+    this.trail.setQuality(GRAPHICS_PRESETS[quality].instanceRatio);
+    this.bursts.setQuality(GRAPHICS_PRESETS[quality].instanceRatio);
+    this.sky.setQuality(quality);
+    const ratio = this.pixelRatioForQuality(quality);
+    if (Math.abs(this.renderer.getPixelRatio() - ratio) > 0.01) {
+      this.renderer.setPixelRatio(ratio);
+      this.renderer.setSize(this.width, this.height, false);
+    }
+  }
+  private readonly handleContextLost = (event: Event): void => {
+    event.preventDefault();
+    this.contextAvailable = false;
+    this.onContextChange(false);
+  };
+  private readonly handleContextRestored = (): void => {
+    this.contextAvailable = true;
+    this.renderer.resetState();
+    this.applyQuality(this.graphicsQuality);
+    this.onContextChange(true);
+  };
   readonly resize = (): void => {
     const width =
       this.renderer.domElement.parentElement?.clientWidth || window.innerWidth;
@@ -127,13 +256,64 @@ export class World {
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(width, height, false);
   };
+  getPerformanceStats(): {
+    calls: number;
+    triangles: number;
+    objects: number;
+    geometries: number;
+    textures: number;
+    pixelRatio: number;
+    contextAvailable: boolean;
+  } {
+    let objects = 0;
+    this.scene.traverse((object) => {
+      if (object.visible) objects++;
+    });
+    return {
+      calls: this.renderer.info.render.calls,
+      triangles: this.renderer.info.render.triangles,
+      objects,
+      geometries: this.renderer.info.memory.geometries,
+      textures: this.renderer.info.memory.textures,
+      pixelRatio: this.renderer.getPixelRatio(),
+      contextAvailable: this.contextAvailable,
+    };
+  }
+  private adaptResolution(dt: number): void {
+    if (this.graphicsQuality !== 'auto' || dt <= 0) return;
+    this.adaptiveFrameTime = this.adaptiveFrameTime
+      ? this.adaptiveFrameTime * 0.92 + dt * 0.08
+      : dt;
+    this.adaptiveWindow += dt;
+    this.adaptiveSampleCount++;
+    if (this.adaptiveWindow < 1.5 || this.adaptiveSampleCount < 45) return;
+    this.adaptiveWindow = 0;
+    this.adaptiveSampleCount = 0;
+    const current = this.renderer.getPixelRatio();
+    const max = Math.min(this.devicePixelRatio, 1.75);
+    const next =
+      this.adaptiveFrameTime > 0.021
+        ? Math.max(0.8, current - 0.12)
+        : this.adaptiveFrameTime < 0.0165
+          ? Math.min(max, current + 0.06)
+          : current;
+    if (Math.abs(next - current) < 0.01) return;
+    this.renderer.setPixelRatio(next);
+    this.renderer.setSize(this.width, this.height, false);
+  }
   setBoard(color: number): void {
     (this.rig.board.material as THREE.MeshStandardMaterial).color.setHex(color);
   }
-  configure(character: number, environment: number, reduced: boolean): void {
+  configure(
+    character: number,
+    environment: number,
+    reduced: boolean,
+    quality: GraphicsQuality = this.graphicsQuality,
+  ): void {
     this.reducedMotion =
       reduced || window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     this.effectsEnabled = !this.reducedMotion;
+    if (quality !== this.graphicsQuality) this.applyQuality(quality);
     const selectedEnvironment = Math.max(
       0,
       Math.min(3, Math.floor(environment)),
@@ -143,6 +323,8 @@ export class World {
       this.environment = selectedEnvironment;
       this.sky = createSky(this.scene, selectedEnvironment);
       this.sky.setMotion(this.effectsEnabled);
+      this.sky.setQuality(this.graphicsQuality);
+      this.configureShadows(this.graphicsQuality);
       this.reset();
     } else this.sky.setMotion(this.effectsEnabled);
     this.rider.traverse((object) => {
@@ -199,38 +381,45 @@ export class World {
     lane: number,
     side: Side,
   ): { zone?: GravityZone; obstacles: TrackItem[] } {
-    const active = this.segments.find(
-      (segment) =>
+    const obstacles = this.gravityObstacles;
+    obstacles.length = 0;
+    let active: Segment | undefined;
+    for (const segment of this.segments) {
+      if (
         segment.gravityZone &&
         Math.abs(
           segment.group.position.z +
             (segment.gravityZone.start + segment.gravityZone.end) * 0.5,
-        ) < 3.8,
-    );
-    const obstacles: TrackItem[] = [];
-    for (const segment of this.segments)
-      for (const item of segment.items) {
-        const relativeZ = segment.group.position.z + item.data.z;
+        ) < 3.8
+      )
+        active = segment;
+      for (const hazard of segment.gravityItems) {
+        const relativeZ = segment.group.position.z + hazard.source.z;
         if (
-          item.data.kind === 'hazard' &&
-          !item.data.hit &&
-          item.data.side === (side === 1 ? -1 : 1) &&
-          Math.abs(relativeZ) < 4
-        )
-          obstacles.push({ ...item.data, z: relativeZ });
+          !hazard.source.hit &&
+          hazard.source.side === (side === 1 ? -1 : 1) &&
+          relativeZ > -4 &&
+          relativeZ < 4
+        ) {
+          hazard.relative.z = relativeZ;
+          hazard.relative.hit = hazard.source.hit;
+          obstacles.push(hazard.relative);
+        }
       }
+    }
     const zone = active?.gravityZone;
-    return {
-      zone: zone
-        ? {
-            ...zone,
-            start: distance - 1,
-            end: distance + 4,
-            safe: !obstacles.some((item) => item.lane === lane && item.z > 0),
-          }
-        : undefined,
-      obstacles,
-    };
+    if (zone) {
+      this.gravityZoneResult.start = distance - 1;
+      this.gravityZoneResult.end = distance + 4;
+      this.gravityZoneResult.upperLanes = zone.upperLanes;
+      this.gravityZoneResult.route = zone.route;
+      this.gravityZoneResult.safe = true;
+      for (const obstacle of obstacles)
+        if (obstacle.lane === lane && obstacle.z > 0)
+          this.gravityZoneResult.safe = false;
+      this.gravityResult.zone = this.gravityZoneResult;
+    } else this.gravityResult.zone = undefined;
+    return this.gravityResult;
   }
   reset(): void {
     for (const segment of this.segments) this.removeSegment(segment);
@@ -241,7 +430,7 @@ export class World {
     this.rider.scale.setScalar(1);
     this.rider.position.set(0, trackHeightAt(0) - 0.05, 0);
     this.rider.rotation.set(0, 0, 0);
-    for (let i = 0; i < 18; i++) this.addSegment();
+    for (let i = 0; i < this.segmentLimit; i++) this.addSegment();
   }
   private addSegment(): void {
     const previous = this.segments.at(-1);
@@ -263,10 +452,8 @@ export class World {
     segment.group.position.set(0, 0, 0);
     segment.group.traverse((object) => {
       if (object instanceof THREE.Mesh) {
-        object.geometry.dispose();
-        if (Array.isArray(object.material))
-          object.material.forEach((material) => material.dispose());
-        else object.material.dispose();
+        if (!object.geometry.userData.sharedTrackGeometry)
+          object.geometry.dispose();
       }
     });
     segment.group.clear();
@@ -294,18 +481,16 @@ export class World {
     this.bursts(0, 0, 0, 0, dt);
     for (const segment of this.segments) {
       segment.group.position.z += speed * dt;
-      segment.group.traverse((object) => {
-        if (
-          object instanceof THREE.Mesh &&
-          typeof object.userData.baseY === 'number'
-        )
-          object.position.y =
-            object.userData.baseY +
-            Math.sin(this.elapsed * 2.4 + object.userData.motionPhase) * 0.32;
-      });
+      if (segment.group.position.z < -30 || segment.group.position.z > 7.5)
+        continue;
+      for (const object of segment.movingMeshes)
+        object.position.y =
+          object.userData.baseY +
+          Math.sin(this.elapsed * 2.4 + object.userData.motionPhase) * 0.32;
       for (const item of segment.items) {
         if (item.data.hit) continue;
         const z = segment.group.position.z + item.data.z;
+        if (z < -24 || z > 1.5) continue;
         item.mesh.rotation.y += dt * (item.data.kind === 'hazard' ? 1.7 : 2.3);
         if (item.data.obstacle === 'rotating-gate')
           item.mesh.rotation.z += dt * 1.8;
@@ -314,6 +499,9 @@ export class World {
         if (item.mesh.userData.sway)
           item.mesh.position.x =
             Math.sin(this.elapsed * 2.1 + item.data.z) * 0.18;
+        item.mesh.updateMatrix();
+        item.batch.setMatrixAt(item.instanceIndex, item.mesh.matrix);
+        this.dirtyItemBatches.add(item.batch);
         const sameSide = item.data.side === side;
         const magnetized =
           powerups.magnet > 0 &&
@@ -327,11 +515,15 @@ export class World {
         ) {
           item.data.hit = true;
           item.mesh.visible = false;
-          const position = item.mesh.getWorldPosition(new THREE.Vector3());
+          item.batch.setMatrixAt(item.instanceIndex, this.hiddenInstanceMatrix);
+          this.dirtyItemBatches.add(item.batch);
+          const x = item.mesh.position.x;
+          const y = item.mesh.position.y;
+          const z = segment.group.position.z + item.data.z;
           this.bursts(
-            position.x,
-            position.y,
-            position.z,
+            x,
+            y,
+            z,
             item.data.kind === 'coin'
               ? 0
               : item.data.kind === 'crystal'
@@ -347,8 +539,15 @@ export class World {
         ) {
           item.data.hit = true;
           item.mesh.visible = false;
-          const position = item.mesh.getWorldPosition(new THREE.Vector3());
-          this.bursts(position.x, position.y, position.z, 3, -1);
+          item.batch.setMatrixAt(item.instanceIndex, this.hiddenInstanceMatrix);
+          this.dirtyItemBatches.add(item.batch);
+          this.bursts(
+            item.mesh.position.x,
+            item.mesh.position.y,
+            segment.group.position.z + item.data.z,
+            3,
+            -1,
+          );
           onItem(
             item.data,
             item.data.lane !== lane && Math.abs(item.data.lane - lane) === 1,
@@ -356,6 +555,9 @@ export class World {
         }
       }
     }
+    for (const batch of this.dirtyItemBatches)
+      batch.instanceMatrix.needsUpdate = true;
+    this.dirtyItemBatches.clear();
     while (this.segments[0]?.group.position.z > SEGMENT_LENGTH * 3) {
       const old = this.segments.shift()!;
       this.removeSegment(old);
@@ -389,7 +591,12 @@ export class World {
       : this.gravityRoll +
         (desiredRoll - this.gravityRoll) * (1 - Math.exp(-5 * dt));
     this.camera.rotateZ(this.gravityRoll);
-    this.trail(this.rider.position.x, this.rider.position.y - side * 0.25, dt);
+    if (this.effectsEnabled)
+      this.trail(
+        this.rider.position.x,
+        this.rider.position.y - side * 0.25,
+        dt,
+      );
     if (this.landPulse > 0) this.landPulse = Math.max(0, this.landPulse - dt);
     this.landRing.visible = this.effectsEnabled && this.landPulse > 0;
     this.landRing.position.set(
@@ -406,24 +613,18 @@ export class World {
     this.energyRing.scale.setScalar(
       this.shieldActive ? 1 : 0.7 + (0.42 - this.ringPulse) * 2.2,
     );
-    if (this.effectsEnabled && speed > 20) {
-      const dummy = new THREE.Object3D();
-      for (let i = 0; i < 28; i++) {
-        dummy.position.set(
-          (((i * 17) % 23) - 11) * 0.7,
-          (((i * 13) % 17) - 8) * 0.55,
-          -3 - (i % 7) * 2,
-        );
-        dummy.scale.set(1, 1, 0.5 + (speed - 20) * 0.12);
-        dummy.updateMatrix();
-        this.speedLines.setMatrixAt(i, dummy.matrix);
-      }
+    if (this.graphicsQuality !== 'low' && this.effectsEnabled && speed > 20) {
+      this.speedLines.scale.z = 1 + (speed - 20) * 0.24;
       this.speedLines.visible = true;
-      this.speedLines.instanceMatrix.needsUpdate = true;
-    } else this.speedLines.visible = false;
+    } else {
+      this.speedLines.visible = false;
+      this.speedLines.scale.z = 1;
+    }
   }
   render(dt = 0, preview = false, distance = 0): void {
     this.resize();
+    if (!this.contextAvailable) return;
+    this.adaptResolution(dt);
     if (!this.reducedMotion || this.ambienceTime < this.practiceUntil)
       this.ambienceTime += dt;
     this.sky.update(this.ambienceTime, distance);
@@ -498,6 +699,20 @@ export class World {
   }
   destroy(): void {
     window.removeEventListener('resize', this.resize);
+    this.renderer.domElement.removeEventListener(
+      'webglcontextlost',
+      this.handleContextLost,
+    );
+    this.renderer.domElement.removeEventListener(
+      'webglcontextrestored',
+      this.handleContextRestored,
+    );
+    this.sky.dispose();
+    for (const segment of this.segments) this.removeSegment(segment);
+    this.segments.length = 0;
+    this.trail.dispose();
+    this.bursts.dispose();
+    disposeTrackResources();
     this.renderer.dispose();
     this.landRing.geometry.dispose();
     (this.landRing.material as THREE.Material).dispose();

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { mat, mesh } from '../rendering/materials';
+import { mergeStaticMeshes } from '../procedural/track';
 
 interface Flyer {
   group: THREE.Group;
@@ -110,9 +111,11 @@ function vehicle(
       -0.12,
       1.12,
     );
+    jet.userData.noMerge = true;
     jet.rotation.x = Math.PI / 2;
     jets.push(jet);
   }
+  mergeStaticMeshes(group);
   return { group, baseX: x, baseY: y, phase, jets };
 }
 
@@ -122,6 +125,9 @@ export function createTraffic(parent: THREE.Group): (time: number) => void {
     vehicle(parent, 8.8, 9.1, -49, 0xc4d5cf, 1),
     vehicle(parent, -13, 7.2, -87, 0xf4b56a, 2),
   ];
+  flyers.forEach((flyer, index) => {
+    flyer.group.userData.qualityMinRatio = index === 0 ? 0.4 : 0.65;
+  });
   return (time) => {
     for (const flyer of flyers) {
       flyer.group.position.x =

@@ -111,6 +111,9 @@ export function createSkyline(parent: THREE.Group): void {
     roughness: 0.26,
   });
   for (let i = 0; i < 13; i++) {
+    const district = new THREE.Group();
+    district.userData.qualityMinRatio = i % 2 === 0 ? 0.4 : 0.65;
+    parent.add(district);
     const x = (i - 6) * 3.9 + Math.sin(i * 13) * 1.2;
     const h = 13 + ((i * 11) % 19);
     const z = -116 - (i % 3) * 9;
@@ -122,7 +125,7 @@ export function createSkyline(parent: THREE.Group): void {
         5,
       ),
       stone,
-      parent,
+      district,
       x,
       -12 + h / 2,
       z,
@@ -131,7 +134,7 @@ export function createSkyline(parent: THREE.Group): void {
     mesh(
       new THREE.BoxGeometry(0.18, h * 0.75, 0.1),
       aqua,
-      parent,
+      district,
       x + 0.78,
       -11 + h / 2,
       z + 0.5,
@@ -139,7 +142,7 @@ export function createSkyline(parent: THREE.Group): void {
     mesh(
       new THREE.CylinderGeometry(0.9, 0.9, 0.18, 5),
       aqua,
-      parent,
+      district,
       x,
       -12 + h,
       z,

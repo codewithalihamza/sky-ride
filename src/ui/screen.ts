@@ -293,6 +293,18 @@ export class Screen {
       this.bind('#rotate-right', () => this.onRotate(0.4));
     } else if (this.page === 'settings') {
       this.panel.innerHTML = `${header('SETTINGS')}<div class="content"><p class="eyebrow">MAKE IT YOUR RIDE</p>${(['music', 'sound', 'haptics', 'reducedMotion'] as const).map((key) => `<button class="setting" role="switch" aria-checked="${p[key]}" data-setting="${key}"><span>${{ music: 'Background music', sound: 'Sound effects', haptics: 'Haptic feedback', reducedMotion: 'Reduced motion' }[key]}</span><b>${p[key] ? 'ON' : 'OFF'}</b></button>`).join('')}<p class="muted">Saved on this device. No account. No connection required.</p>${s.status === 'menu' ? button('tutorial', 'Open interactive tutorial') : ''}${button('reset-progress', 'Reset progress')}</div>`;
+      const quality = document.createElement('label');
+      quality.className = 'setting';
+      quality.innerHTML = `<span>Graphics quality</span><select aria-label="Graphics quality" id="graphics-quality">${(['auto', 'low', 'medium', 'high'] as const).map((value) => `<option value="${value}" ${p.graphicsQuality === value ? 'selected' : ''}>${value === 'auto' ? 'Auto' : `${value[0]!.toUpperCase()}${value.slice(1)}`}</option>`).join('')}</select>`;
+      this.panel.querySelector('.content .muted')?.before(quality);
+      this.panel
+        .querySelector<HTMLSelectElement>('#graphics-quality')
+        ?.addEventListener('change', (event) => {
+          p.graphicsQuality = (event.currentTarget as HTMLSelectElement)
+            .value as Profile['graphicsQuality'];
+          this.onChange();
+          this.refresh();
+        });
       this.panel.querySelectorAll<HTMLButtonElement>('[data-setting]').forEach(
         (b) =>
           (b.onclick = () => {

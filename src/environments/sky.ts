@@ -4,12 +4,16 @@ import { createIslands } from './islands';
 import { createMountains, createSkyline } from './landmarks';
 import { createTraffic } from './traffic';
 import { environmentConfig } from './config';
+import type { GraphicsQuality } from '../config/graphics';
+import { GRAPHICS_PRESETS } from '../config/graphics';
 import { mat, mesh } from '../rendering/materials';
+import { mergeStaticMeshes } from '../procedural/track';
 
 export interface SkyEnvironment {
   group: THREE.Group;
   update: (time: number, distance: number) => void;
   setMotion: (enabled: boolean) => void;
+  setQuality: (quality: GraphicsQuality) => void;
   dispose: () => void;
 }
 
@@ -106,6 +110,7 @@ function floatingRock(
   );
   fall.position.set(radius * 0.48, -radius * 1.65, radius * 0.2);
   group.add(fall);
+  mergeStaticMeshes(group);
 }
 
 function neonCity(parent: THREE.Group): void {
@@ -256,6 +261,7 @@ function frozenHeights(parent: THREE.Group, particleCount: number): () => void {
     snowMat,
     particleCount,
   );
+  snow.userData.qualityMaxInstances = particleCount;
   const dummy = new THREE.Object3D();
   for (let i = 0; i < particleCount; i++) {
     dummy.position.set(
@@ -297,6 +303,7 @@ function ambientParticles(
     }),
     count,
   );
+  points.userData.qualityMaxInstances = count;
   const dummy = new THREE.Object3D();
   for (let i = 0; i < count; i++) {
     dummy.position.set(
@@ -399,23 +406,60 @@ export function createSky(scene: THREE.Scene, environment = 0): SkyEnvironment {
       updateTraffic(time);
     };
   }
+  mergeStaticMeshes(group);
   let motionEnabled = true;
   return {
     group,
     setMotion: (enabled) => {
       motionEnabled = enabled;
     },
+    setQuality: (quality) => {
+      const ratio = GRAPHICS_PRESETS[quality].instanceRatio;
+      group.traverse((object) => {
+        if (typeof object.userData.qualityMinRatio === 'number')
+          object.visible = ratio >= object.userData.qualityMinRatio;
+        if (
+          object instanceof THREE.InstancedMesh &&
+          typeof object.userData.qualityMaxInstances === 'number'
+        )
+          object.count = Math.max(
+            1,
+            Math.floor(object.userData.qualityMaxInstances * ratio),
+          );
+        if (
+          object instanceof THREE.Mesh &&
+          object.material instanceof THREE.ShaderMaterial &&
+          object.material.uniforms.uQuality
+        )
+          object.material.uniforms.uQuality.value = ratio;
+      });
+    },
     update: (time, distance) => {
       if (motionEnabled) update(time, distance);
     },
     dispose: () => {
       scene.remove(group);
+      const disposedMaterials = new Set<THREE.Material>();
+      const disposedTextures = new Set<THREE.Texture>();
       group.traverse((object) => {
         if (object instanceof THREE.Mesh) {
           object.geometry.dispose();
-          if (Array.isArray(object.material))
-            object.material.forEach((material) => material.dispose());
-          else object.material.dispose();
+          const materials = Array.isArray(object.material)
+            ? object.material
+            : [object.material];
+          for (const material of materials) {
+            if (disposedMaterials.has(material)) continue;
+            disposedMaterials.add(material);
+            for (const value of Object.values(material))
+              if (
+                value instanceof THREE.Texture &&
+                !disposedTextures.has(value)
+              ) {
+                disposedTextures.add(value);
+                value.dispose();
+              }
+            material.dispose();
+          }
         }
       });
       for (const light of [...scene.children])

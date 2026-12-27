@@ -1,10 +1,11 @@
 import { Preferences } from '@capacitor/preferences';
+import type { GraphicsQuality } from '../config/graphics';
 export interface Settings {
   music: boolean;
   sound: boolean;
   haptics: boolean;
   reducedMotion: boolean;
-  graphicsQuality: 'auto' | 'low' | 'high';
+  graphicsQuality: GraphicsQuality;
 }
 export interface DailyChallenge {
   id: string;
@@ -204,7 +205,7 @@ function migrate(raw: unknown): SaveData {
         sound: settings.sound !== false,
         haptics: settings.haptics !== false,
         reducedMotion: settings.reducedMotion === true,
-        graphicsQuality: ['auto', 'low', 'high'].includes(
+        graphicsQuality: ['auto', 'low', 'medium', 'high'].includes(
           String(settings.graphicsQuality),
         )
           ? (settings.graphicsQuality as Settings['graphicsQuality'])

@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { mat, mesh } from '../rendering/materials';
 import { grassTexture } from './textures';
+import { mergeStaticMeshes } from '../procedural/track';
 
 const soil = new THREE.MeshStandardMaterial({
   vertexColors: true,
@@ -206,6 +207,7 @@ function island(
     );
     lip.rotation.y = 0.1;
   }
+  mergeStaticMeshes(group);
   return group;
 }
 
@@ -236,6 +238,9 @@ export function createIslands(
     z,
     group: island(parent, x, y, z, radius, i, water),
   }));
+  islands.forEach((entry, index) => {
+    entry.group.userData.qualityMinRatio = index % 2 === 0 ? 0.4 : 0.65;
+  });
   return (time, distance, animate = true) => {
     if (animate) waterMat.uniforms.uTime.value = time;
     for (const entry of islands) {

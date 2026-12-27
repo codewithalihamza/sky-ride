@@ -497,6 +497,34 @@ small {
 .setting[aria-checked='false'] b {
   color: #a8b7c4;
 }
+.setting select {
+  max-width: 132px;
+  min-height: 42px;
+  padding: 0 12px;
+  border: 1px solid #43e5d36b;
+  border-radius: 14px;
+  color: #f1fbff;
+  background: #0a263c;
+  font: inherit;
+}
+.performance-overlay {
+  position: absolute;
+  z-index: 20;
+  top: max(8px, env(safe-area-inset-top));
+  left: max(8px, env(safe-area-inset-left));
+  padding: 8px 10px;
+  border: 1px solid #65f2e366;
+  border-radius: 8px;
+  color: #cafff5;
+  background: #06121ee8;
+  font:
+    10px/1.5 ui-monospace,
+    SFMono-Regular,
+    Consolas,
+    monospace;
+  white-space: pre;
+  pointer-events: none;
+}
 .reward {
   border: 1px solid #2c586b;
   background: #102a40;

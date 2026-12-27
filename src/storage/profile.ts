@@ -1,4 +1,5 @@
 import { Preferences } from '@capacitor/preferences';
+import type { GraphicsQuality } from '../config/graphics';
 export interface Profile {
   crystals: number;
   character: number;
@@ -7,6 +8,7 @@ export interface Profile {
   music: boolean;
   haptics: boolean;
   reducedMotion: boolean;
+  graphicsQuality: GraphicsQuality;
   runs: number;
   distance: number;
   coins: number;
@@ -25,6 +27,7 @@ export const freshProfile = (): Profile => ({
   music: true,
   haptics: true,
   reducedMotion: false,
+  graphicsQuality: 'auto',
   runs: 0,
   distance: 0,
   coins: 0,
@@ -56,6 +59,11 @@ export async function loadProfile(): Promise<Profile> {
       )
         Object.assign(p, { [key]: v });
     }
+    p.graphicsQuality = ['auto', 'low', 'medium', 'high'].includes(
+      String(data.graphicsQuality),
+    )
+      ? (data.graphicsQuality as GraphicsQuality)
+      : 'auto';
     p.scores = Array.isArray(data.scores)
       ? data.scores
           .filter(

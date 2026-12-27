@@ -17,6 +17,7 @@ import {
   unlock,
   FIXED_STEP,
   advancePowerUps,
+  advancePowerUpsInPlace,
   collectPowerUp,
   consumeShield,
   createPowerUpTimers,
@@ -102,10 +103,18 @@ describe('run rules', () => {
     expect(collidesWithObstacle(2, 1, 1, false, false)).toBe(false);
   });
   it('uses jump and duck requirements for distinct obstacle profiles', () => {
-    expect(collidesWithObstacle(0, 0, 0, false, false, 0.55, 'low-barrier')).toBe(true);
-    expect(collidesWithObstacle(0, 0, 0, false, true, 0.55, 'low-barrier')).toBe(false);
-    expect(collidesWithObstacle(0, 0, 0, false, false, 0.55, 'high-barrier')).toBe(true);
-    expect(collidesWithObstacle(0, 0, 0, true, false, 0.55, 'high-barrier')).toBe(false);
+    expect(
+      collidesWithObstacle(0, 0, 0, false, false, 0.55, 'low-barrier'),
+    ).toBe(true);
+    expect(
+      collidesWithObstacle(0, 0, 0, false, true, 0.55, 'low-barrier'),
+    ).toBe(false);
+    expect(
+      collidesWithObstacle(0, 0, 0, false, false, 0.55, 'high-barrier'),
+    ).toBe(true);
+    expect(
+      collidesWithObstacle(0, 0, 0, true, false, 0.55, 'high-barrier'),
+    ).toBe(false);
   });
   it('refreshes timed power-ups, expires them and consumes shield once', () => {
     let timers = collectPowerUp(createPowerUpTimers(), 'magnet');
@@ -118,6 +127,16 @@ describe('run rules', () => {
     const blocked = consumeShield(timers);
     expect(blocked.blocked).toBe(true);
     expect(consumeShield(blocked.timers).blocked).toBe(false);
+  });
+  it('advances timers in place for the fixed update loop', () => {
+    const timers = { magnet: 2, shield: 1, speed: 3, 'double-score': 4 };
+    advancePowerUpsInPlace(timers, 0.5);
+    expect(timers).toEqual({
+      magnet: 1.5,
+      shield: 1,
+      speed: 2.5,
+      'double-score': 3.5,
+    });
   });
   it('applies magnet reach and combo score multipliers', () => {
     expect(magnetCollects(1, 0, 2)).toBe(true);

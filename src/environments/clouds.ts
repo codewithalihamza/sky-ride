@@ -6,6 +6,7 @@ export function createClouds(parent: THREE.Group): (time: number) => void {
   const material = new THREE.MeshLambertMaterial({ color: 0xf6faf6 });
   const count = 480;
   const clouds = new THREE.InstancedMesh(cloudGeometry, material, count);
+  clouds.userData.qualityMaxInstances = count;
   const dummy = new THREE.Object3D();
   for (let i = 0; i < count; i++) {
     const band = Math.floor(i / 8);
@@ -33,6 +34,7 @@ export function createClouds(parent: THREE.Group): (time: number) => void {
     }),
     160,
   );
+  wisps.userData.qualityMaxInstances = 160;
   for (let i = 0; i < 160; i++) {
     const x = (((i * 73) % 37) - 18) * 2.5;
     const z = -12 - ((i * 31) % 65) * 2.8;
@@ -51,13 +53,13 @@ export function createClouds(parent: THREE.Group): (time: number) => void {
       transparent: false,
       depthWrite: true,
       side: THREE.DoubleSide,
-      uniforms: { uTime: { value: 0 } },
+      uniforms: { uTime: { value: 0 }, uQuality: { value: 0.72 } },
       vertexShader:
         'varying vec2 vUv; void main(){vUv=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);}',
-      fragmentShader: `varying vec2 vUv; uniform float uTime;
+      fragmentShader: `varying vec2 vUv; uniform float uTime;uniform float uQuality;
       float hash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
       float noise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(hash(i),hash(i+vec2(1.,0.)),f.x),mix(hash(i+vec2(0.,1.)),hash(i+1.),f.x),f.y);}
-      void main(){vec2 p=vUv*vec2(22.,16.)+vec2(uTime*.008,0.);float n=noise(p)*.55+noise(p*2.)*.3+noise(p*4.)*.15;vec3 c=mix(vec3(.69,.81,.86),vec3(.96,.98,.95),smoothstep(.22,.73,n));gl_FragColor=vec4(c,1.);}`,
+      void main(){vec2 p=vUv*vec2(22.,16.)+vec2(uTime*.008,0.);float n=noise(p);if(uQuality>.6)n=n*.55+noise(p*2.)*.3+noise(p*4.)*.15;vec3 c=mix(vec3(.69,.81,.86),vec3(.96,.98,.95),smoothstep(.22,.73,n));gl_FragColor=vec4(c,1.);}`,
     }),
   );
   haze.rotation.x = -Math.PI / 2;

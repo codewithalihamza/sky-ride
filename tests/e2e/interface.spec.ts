@@ -49,6 +49,12 @@ test('all menu screens, previews, settings persistence and tutorial', async ({
     await page.getByRole('button', { name: /Back/ }).click();
   }
   await page.getByRole('button', { name: /Settings/ }).click();
+  await page
+    .getByRole('combobox', { name: 'Graphics quality' })
+    .selectOption('low');
+  await expect(
+    page.getByRole('combobox', { name: 'Graphics quality' }),
+  ).toHaveValue('low');
   await page.getByRole('switch', { name: /Sound effects/ }).click();
   await expect(
     page.getByRole('switch', { name: /Sound effects/ }),
@@ -56,6 +62,9 @@ test('all menu screens, previews, settings persistence and tutorial', async ({
   await page.reload();
   await expect(page.locator('#splash')).toHaveCount(0);
   await page.getByRole('button', { name: /Settings/ }).click();
+  await expect(
+    page.getByRole('combobox', { name: 'Graphics quality' }),
+  ).toHaveValue('low');
   await expect(
     page.getByRole('switch', { name: /Sound effects/ }),
   ).toHaveAttribute('aria-checked', 'false');

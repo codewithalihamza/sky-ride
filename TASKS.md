@@ -14,7 +14,7 @@
 ## Next polish
 
 - [ ] Add original local GLB character and environment assets.
-- [ ] Profile on a midrange Android device and tune rendering quality.
+- [ ] Profile on a physical midrange Android device; browser emulation is not a device benchmark.
 
 ## Cloud Kingdom environment
 
@@ -103,3 +103,15 @@ Audio provenance: `sky-ride-ambient.wav` (original instrumental game cue) and `s
 - [x] Add achievement and daily reward claims, plus gameplay coin and crystal progression.
 - [x] Verify ESLint, 26 Vitest tests, TypeScript / Vite production build, and 4 serial interface Playwright tests after updating obsolete screen-label and locked-achievement assertions. The full 9-test e2e suite was not rerun after those final assertion updates.
 - [ ] Complete the final serial Playwright rerun and validate native Android persistence and lifecycle behavior on device.
+
+## Mobile performance pass
+
+- [x] Add Low / Medium / High / Auto graphics settings with capped device pixel ratio, adaptive Auto resolution, quality-scaled particles and scenery, and shadow controls.
+- [x] Batch pickups, track edge details, static island / sky scenery and traffic meshes; reuse cached track geometry/materials and pool segment roots and transient effects.
+- [x] Reduce repeated allocations in frame updates, limit HUD refresh frequency, skip distant segment animation work, and keep selected-world assets lazy and local.
+- [x] Add a development-only F3 / `?perf=1` overlay for FPS, frame time, renderer calls and triangles, visible objects, renderer geometry / texture counts, DPR and browser-provided memory information.
+- [x] Handle WebGL loss / restoration and stop rendering while backgrounded; verify resume behavior in browser tests.
+- [x] Run the serial browser suite, including environment cycling and a 45-second mobile viewport gameplay session; check geometry cleanup after repeated environment switches.
+- [ ] Benchmark Low / Medium / High on actual low-end and mid-range Android devices, including sustained sessions, thermal behavior, and native lifecycle restoration.
+
+Browser-only performance evidence (Playwright Chromium on the development host, 390×844 emulated viewport; not an Android hardware benchmark): 49 periodic gameplay samples averaged 60 FPS, minimum 60 FPS, with reported frame time max 16.7 ms. Final sample: 472 draw calls, 114,678 triangles, 453 visible scene objects, 335 geometries, 5 textures, DPR 1.00, and 39 MB JS heap. Five cycles through the four environments reduced renderer geometry count from 340 to 335. Gameplay-session renderer geometry count varied by +31 between first and last periodic samples while JS heap fell 6 MB; this can include segment-plan variation and object-pool warm-up, so it does not prove a steady-state Android memory trend. The project has no raster texture pack or bundled GLB to compress; local procedural CanvasTextures remain small, and the optional rider GLB is idle-loaded only when the local file exists. Production build still reports an 801.8 kB main JS chunk and bundles 1.92 MB effects plus 6.14 MB ambient WAV files; audio is a significant download-free startup/storage footprint and was not transcoded in this pass.

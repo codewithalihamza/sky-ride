@@ -1,19 +1,86 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { LANE_SPACING, SEGMENT_LENGTH, TRACK_WIDTH } from '../config/game';
 import { createSegmentPlan, type SegmentPlan } from './generator';
 import { segmentDistance, trackCenterAt, trackHeightAt } from './path';
-import { glow, mat, mesh } from '../rendering/materials';
+import { mesh } from '../rendering/materials';
 import type { GravityZone, TrackItem } from '../types/game';
 import type { EnvironmentConfig } from '../environments/config';
 
 export interface Segment {
   group: THREE.Group;
-  items: { data: TrackItem; mesh: THREE.Object3D }[];
+  items: {
+    data: TrackItem;
+    mesh: THREE.Object3D;
+    batch: THREE.InstancedMesh;
+    instanceIndex: number;
+  }[];
+  movingMeshes: THREE.Mesh[];
+  gravityItems: { source: TrackItem; relative: TrackItem }[];
   gravityZone?: GravityZone;
 }
 
-const gold = mat(0xffd768, 0.2, 0.65);
-const purple = mat(0xff648d, 0.28, 0.2);
+const materialCache = new Map<string, THREE.Material>();
+const geometryCache = new Map<string, THREE.BufferGeometry>();
+function sharedGeometry<T extends THREE.BufferGeometry>(
+  key: string,
+  create: () => T,
+): T {
+  let geometry = geometryCache.get(key);
+  if (!geometry) {
+    geometry = create();
+    geometry.userData.sharedTrackGeometry = true;
+    geometryCache.set(key, geometry);
+  }
+  return geometry as T;
+}
+function cachedMaterial<T extends THREE.Material>(
+  key: string,
+  create: () => T,
+): T {
+  let material = materialCache.get(key);
+  if (!material) {
+    material = create();
+    materialCache.set(key, material);
+  }
+  return material as T;
+}
+function standard(
+  color: number,
+  roughness = 0.55,
+  metalness = 0.05,
+): THREE.MeshStandardMaterial {
+  return cachedMaterial(
+    `standard:${color}:${roughness}:${metalness}`,
+    () => new THREE.MeshStandardMaterial({ color, roughness, metalness }),
+  );
+}
+function basic(
+  color: number,
+  opacity = 1,
+  wireframe = false,
+): THREE.MeshBasicMaterial {
+  return cachedMaterial(
+    `basic:${color}:${opacity}:${wireframe}`,
+    () =>
+      new THREE.MeshBasicMaterial({
+        color,
+        transparent: opacity < 1,
+        opacity,
+        wireframe,
+        depthWrite: opacity === 1,
+      }),
+  );
+}
+export function disposeTrackResources(): void {
+  for (const material of materialCache.values()) material.dispose();
+  materialCache.clear();
+  for (const geometry of geometryCache.values()) geometry.dispose();
+  geometryCache.clear();
+}
+
+const gold = standard(0xffd768, 0.2, 0.65);
+const purple = standard(0xff648d, 0.28, 0.2);
 
 function ribbon(
   index: number,
@@ -49,6 +116,60 @@ function ribbon(
   surface.receiveShadow = true;
 }
 
+export function mergeStaticMeshes(group: THREE.Group): void {
+  type MeshBucket = { material: THREE.Material; meshes: THREE.Mesh[] };
+  const buckets = new Map<string, MeshBucket>();
+  for (const object of [...group.children]) {
+    if (
+      !(object instanceof THREE.Mesh) ||
+      object instanceof THREE.InstancedMesh ||
+      object.userData.noMerge === true ||
+      object.userData.baseY !== undefined ||
+      Array.isArray(object.material)
+    )
+      continue;
+    const signature = (
+      Object.entries(object.geometry.attributes) as [
+        string,
+        THREE.BufferAttribute | THREE.InterleavedBufferAttribute,
+      ][]
+    )
+      .map(
+        ([name, attribute]) =>
+          `${name}:${attribute.itemSize}:${attribute.normalized}`,
+      )
+      .sort()
+      .join('|');
+    const key = `${object.material.id}:${signature}:${object.geometry.index ? 'indexed' : 'flat'}`;
+    const bucket: MeshBucket = buckets.get(key) ?? {
+      material: object.material,
+      meshes: [],
+    };
+    bucket.meshes.push(object);
+    buckets.set(key, bucket);
+  }
+  for (const bucket of buckets.values()) {
+    if (bucket.meshes.length < 2) continue;
+    const geometries = bucket.meshes.map((object) => {
+      object.updateMatrix();
+      return object.geometry.clone().applyMatrix4(object.matrix);
+    });
+    const merged = mergeGeometries(geometries);
+    for (const geometry of geometries) geometry.dispose();
+    if (!merged) continue;
+    const first = bucket.meshes[0]!;
+    const result = new THREE.Mesh(merged, bucket.material);
+    result.castShadow = first.castShadow;
+    result.receiveShadow = first.receiveShadow;
+    for (const object of bucket.meshes) {
+      group.remove(object);
+      if (!object.geometry.userData.sharedTrackGeometry)
+        object.geometry.dispose();
+    }
+    group.add(result);
+  }
+}
+
 export function createTrackSegment(
   index: number | SegmentPlan,
   reusable?: THREE.Group,
@@ -63,38 +184,37 @@ export function createTrackSegment(
     glow: 0x54f9f0,
   };
   const laneSurface = [
-    mat(palette.edge, 0.38, 0.08),
-    mat(palette.center, 0.49),
-    mat(palette.edge, 0.38, 0.08),
+    standard(palette.edge, 0.38, 0.08),
+    standard(palette.center, 0.49),
+    standard(palette.edge, 0.38, 0.08),
   ];
-  const white = new THREE.MeshStandardMaterial({
-    color: 0xf6faff,
-    roughness: 0.38,
-    emissive: palette.glow,
-    emissiveIntensity: 0.14,
-  });
-  const deck = mat(palette.deck);
+  const white = cachedMaterial(
+    `lane-white:${palette.glow}`,
+    () =>
+      new THREE.MeshStandardMaterial({
+        color: 0xf6faff,
+        roughness: 0.38,
+        emissive: palette.glow,
+        emissiveIntensity: 0.14,
+      }),
+  );
+  const deck = standard(palette.deck);
   const borderMaterials = [
-    mat(palette.deck),
-    mat(palette.center),
-    mat(palette.deck),
+    standard(palette.deck),
+    standard(palette.center),
+    standard(palette.deck),
   ];
-  const metal = mat(palette.deck, 0.3, 0.55);
-  const energy = new THREE.MeshBasicMaterial({ color: palette.glow });
-  const zoneMaterial = new THREE.MeshBasicMaterial({
-    color: palette.glow,
-    transparent: true,
-    opacity: 0.8,
-  });
+  const metal = standard(palette.deck, 0.3, 0.55);
+  const energy = basic(palette.glow);
+  const zoneMaterial = basic(palette.glow, 0.8);
   const group = reusable ?? new THREE.Group();
+  const movingMeshes: THREE.Mesh[] = [];
   for (const child of [...group.children]) {
     group.remove(child);
     child.traverse((object) => {
       if (object instanceof THREE.Mesh) {
-        object.geometry.dispose();
-        if (Array.isArray(object.material))
-          object.material.forEach((material) => material.dispose());
-        else object.material.dispose();
+        if (!object.geometry.userData.sharedTrackGeometry)
+          object.geometry.dispose();
       }
     });
   }
@@ -137,7 +257,7 @@ export function createTrackSegment(
     for (const lane of [-1, 0, 1]) {
       const platform = mesh(
         new THREE.BoxGeometry(2.1, 0.22, 4),
-        mat(0x647c9c, 0.32, 0.45),
+        standard(0x647c9c, 0.32, 0.45),
         group,
         lane * LANE_SPACING,
         trackHeightAt(segmentIndex * SEGMENT_LENGTH) - 0.82,
@@ -145,6 +265,7 @@ export function createTrackSegment(
       );
       platform.userData.motionPhase = lane * 1.2;
       platform.userData.baseY = platform.position.y;
+      movingMeshes.push(platform);
     }
   }
   if (plan.template === 'speed-boost') {
@@ -219,7 +340,7 @@ export function createTrackSegment(
       );
       const hoop = mesh(
         new THREE.TorusGeometry(2.2, 0.045, 6, 28),
-        glow(0x75fff1),
+        basic(0x75fff1),
         group,
         trackCenterAt(segmentIndex * SEGMENT_LENGTH + z),
         trackHeightAt(segmentIndex * SEGMENT_LENGTH + z) - 0.72,
@@ -303,7 +424,22 @@ export function createTrackSegment(
       0,
     );
   }
-  const items = plan.items.map((data) => {
+  const pendingItems: {
+    data: TrackItem;
+    mesh: THREE.Group;
+    batchKey: string;
+    instanceIndex: number;
+  }[] = [];
+  const itemBatches = new Map<
+    string,
+    {
+      geometry: THREE.BufferGeometry;
+      material: THREE.Material;
+      entries: number[];
+      instances?: THREE.InstancedMesh;
+    }
+  >();
+  plan.items.forEach((data) => {
     const item = new THREE.Group();
     item.position.set(
       data.lane * LANE_SPACING +
@@ -312,18 +448,25 @@ export function createTrackSegment(
         (data.side === 1 ? -0.05 : -1.58),
       data.z,
     );
+    let geometry: THREE.BufferGeometry;
+    let material: THREE.Material;
+    let key: string;
     if (data.kind === 'coin') {
-      const coin = mesh(new THREE.TorusGeometry(0.35, 0.11, 7, 12), gold, item);
-      coin.rotation.y = Math.PI / 2;
-      mesh(new THREE.SphereGeometry(0.13, 8, 6), glow(0xffefaa), item);
-    } else if (data.kind === 'crystal') {
-      const crystal = mesh(
-        new THREE.IcosahedronGeometry(0.38, 1),
-        glow(0x73fff3),
-        item,
+      key = 'coin';
+      geometry = sharedGeometry(
+        key,
+        () => new THREE.TorusGeometry(0.35, 0.11, 7, 12),
       );
-      crystal.scale.set(0.85, 1.3, 0.85);
-      mesh(new THREE.OctahedronGeometry(0.58, 0), glow(0x31c9e6), item);
+      material = gold;
+      item.rotation.y = Math.PI / 2;
+    } else if (data.kind === 'crystal') {
+      key = 'crystal';
+      geometry = sharedGeometry(
+        key,
+        () => new THREE.IcosahedronGeometry(0.38, 1),
+      );
+      material = basic(0x73fff3);
+      item.scale.set(0.85, 1.3, 0.85);
     } else if (data.kind === 'powerup') {
       const colors = {
         magnet: 0xff6db3,
@@ -332,29 +475,30 @@ export function createTrackSegment(
         'double-score': 0xffe26e,
       };
       const color = colors[data.powerUp ?? 'shield'];
-      mesh(
-        new THREE.IcosahedronGeometry(0.48, 1),
-        new THREE.MeshBasicMaterial({ color, wireframe: true }),
-        item,
+      key = `powerup:${color}`;
+      geometry = sharedGeometry(
+        key,
+        () => new THREE.IcosahedronGeometry(0.48, 1),
       );
-      mesh(new THREE.SphereGeometry(0.2, 10, 8), glow(color), item);
+      material = basic(color, 1, true);
     } else {
       const obstacle = data.obstacle ?? 'energy-barrier';
       if (obstacle === 'rotating-gate') {
-        const ring = mesh(
-          new THREE.TorusGeometry(0.66, 0.14, 8, 18),
-          purple,
-          item,
+        key = 'rotating-gate';
+        geometry = sharedGeometry(
+          key,
+          () => new THREE.TorusGeometry(0.66, 0.14, 8, 18),
         );
-        ring.rotation.y = Math.PI / 2;
-        mesh(new THREE.TorusGeometry(0.48, 0.045, 6, 16), glow(0xff9fca), item);
+        material = purple;
+        item.rotation.y = Math.PI / 2;
       } else if (obstacle === 'floating-rock') {
-        const rock = mesh(
-          new THREE.DodecahedronGeometry(0.72, 1),
-          mat(0x866f73, 0.9),
-          item,
+        key = 'floating-rock';
+        geometry = sharedGeometry(
+          key,
+          () => new THREE.DodecahedronGeometry(0.72, 1),
         );
-        rock.scale.set(1, 0.9, 0.8);
+        material = standard(0x866f73, 0.9);
+        item.scale.set(1, 0.9, 0.8);
       } else {
         const height =
           obstacle === 'high-barrier'
@@ -363,28 +507,60 @@ export function createTrackSegment(
               ? 0.42
               : 0.82;
         const color = obstacle === 'gravity-obstacle' ? 0xc879ff : 0xff648d;
-        mesh(
-          new THREE.BoxGeometry(1.45, 0.2, 0.35),
-          mat(color, 0.24, 0.4),
-          item,
-          0,
-          height,
-          0,
+        key = `barrier:${height}:${color}`;
+        geometry = sharedGeometry(
+          key,
+          () => new THREE.BoxGeometry(1.45, 0.2, 0.35),
         );
-        for (const x of [-0.67, 0.67])
-          mesh(
-            new THREE.CylinderGeometry(0.08, 0.12, height + 0.25, 8),
-            glow(color),
-            item,
-            x,
-            height * 0.5,
-            0,
-          );
+        material = standard(color, 0.24, 0.4);
+        item.position.y += height;
         if (obstacle === 'energy-barrier') item.userData.sway = 1;
       }
     }
-    group.add(item);
-    return { data, mesh: item };
+    const batchKey = `${key}:${material.id}`;
+    let batch = itemBatches.get(batchKey);
+    if (!batch) {
+      batch = { geometry, material, entries: [] };
+      itemBatches.set(batchKey, batch);
+    }
+    const instanceIndex = batch.entries.length;
+    batch.entries.push(pendingItems.length);
+    pendingItems.push({ data, mesh: item, batchKey, instanceIndex });
   });
-  return { group, items, gravityZone: plan.gravityZone };
+  for (const batch of itemBatches.values()) {
+    const instances = new THREE.InstancedMesh(
+      batch.geometry,
+      batch.material,
+      batch.entries.length,
+    );
+    instances.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    for (let index = 0; index < batch.entries.length; index++) {
+      const item = pendingItems[batch.entries[index]!]!;
+      item.mesh.updateMatrix();
+      instances.setMatrixAt(index, item.mesh.matrix);
+    }
+    instances.instanceMatrix.needsUpdate = true;
+    batch.instances = instances;
+    group.add(instances);
+  }
+  const items = pendingItems.map((entry) => ({
+    data: entry.data,
+    mesh: entry.mesh,
+    batch: itemBatches.get(entry.batchKey)!.instances!,
+    instanceIndex: entry.instanceIndex,
+  }));
+  const gravityItems = items
+    .filter(({ data }) => data.kind === 'hazard')
+    .map(({ data }) => ({
+      source: data,
+      relative: { ...data },
+    }));
+  mergeStaticMeshes(group);
+  return {
+    group,
+    items,
+    movingMeshes,
+    gravityItems,
+    gravityZone: plan.gravityZone,
+  };
 }
