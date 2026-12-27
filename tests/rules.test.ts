@@ -1,0 +1,59 @@
+import { describe, expect, it } from 'vitest';
+import {
+  canUnlock,
+  collides,
+  defaultProgress,
+  nextLane,
+  runScore,
+  runSpeed,
+  switchSide,
+  unlock,
+} from '../src/gameplay/rules';
+import { createSegmentPlan } from '../src/procedural/generator';
+
+describe('run rules', () => {
+  it('keeps lane changes within the track and switches gravity', () => {
+    expect(nextLane(-1, -1)).toBe(-1);
+    expect(nextLane(1, 1)).toBe(1);
+    expect(nextLane(0, -1)).toBe(-1);
+    expect(switchSide(1)).toBe(-1);
+    expect(switchSide(-1)).toBe(1);
+  });
+  it('increases score and caps speed', () => {
+    expect(runScore(10.9, 2)).toBe(71);
+    expect(runSpeed(0)).toBe(13);
+    expect(runSpeed(10000)).toBe(26);
+  });
+  it('only collides in the matching lane and side', () => {
+    const item = {
+      kind: 'hazard' as const,
+      lane: 1,
+      side: -1 as const,
+      z: 0.2,
+      hit: false,
+    };
+    expect(collides(item, 1, -1)).toBe(true);
+    expect(collides(item, 1, 1)).toBe(false);
+    expect(collides(item, 0, -1)).toBe(false);
+    item.hit = true;
+    expect(collides(item, 1, -1)).toBe(false);
+  });
+  it('spends earned orbs on unlocks', () => {
+    const progress = { ...defaultProgress(), coins: 35 };
+    expect(canUnlock(progress, 1)).toBe(true);
+    expect(unlock(progress, 1)).toEqual({
+      ...progress,
+      coins: 5,
+      board: 1,
+      unlocked: [0, 1],
+    });
+    expect(unlock(progress, 2)).toBe(progress);
+  });
+  it('generates accessible items on later segments', () => {
+    const plan = createSegmentPlan(5, () => 0.9);
+    expect(plan.items.some((item) => item.kind === 'coin')).toBe(true);
+    expect(plan.items.every((item) => item.lane >= -1 && item.lane <= 1)).toBe(
+      true,
+    );
+  });
+});

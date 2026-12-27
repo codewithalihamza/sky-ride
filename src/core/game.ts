@@ -1,0 +1,144 @@
+import { App } from '@capacitor/app';
+import { BOARD_COLORS } from '../config/game';
+import { World } from '../engine/world';
+import { feedback } from '../services/feedback';
+import {
+  nextLane,
+  runScore,
+  runSpeed,
+  switchSide,
+  unlock,
+} from '../gameplay/rules';
+import { bindInput, type Action } from '../input/gestures';
+import { loadProgress, saveProgress } from '../storage/progress';
+import type { Progress, RunStatus, Side, Snapshot } from '../types/game';
+import { Screen } from '../ui/screen';
+
+export class Game {
+  private readonly screen: Screen;
+  private world!: World;
+  private progress!: Progress;
+  private status: RunStatus = 'menu';
+  private lane = 0;
+  private side: Side = 1;
+  private distance = 0;
+  private runCoins = 0;
+  private lastTime = 0;
+  private backgrounded = false;
+  constructor(root: HTMLElement) {
+    this.screen = new Screen(root);
+  }
+  async init(): Promise<void> {
+    this.progress = await loadProgress();
+    this.world = new World(this.screen.worldElement, this.progress.board);
+    this.screen.onStart = () => this.start();
+    this.screen.onResume = () => {
+      if (this.status === 'over') this.status = 'menu';
+      else this.status = 'running';
+      this.screen.update(this.snapshot());
+    };
+    this.screen.onPause = () => this.pause();
+    this.screen.onBoard = (index) => {
+      if (this.progress.unlocked.includes(index))
+        this.progress = { ...this.progress, board: index };
+      else this.progress = unlock(this.progress, index);
+      this.world.setBoard(BOARD_COLORS[this.progress.board]);
+      void saveProgress(this.progress);
+      this.screen.refresh();
+      this.screen.update(this.snapshot());
+    };
+    bindInput(this.screen.worldElement, (action) => this.handle(action));
+    document.addEventListener('visibilitychange', () => {
+      this.backgrounded = document.hidden;
+      if (document.hidden) this.pause();
+      else this.lastTime = performance.now();
+    });
+    void App.addListener('appStateChange', ({ isActive }) => {
+      this.backgrounded = !isActive;
+      if (!isActive) this.pause();
+      else this.lastTime = performance.now();
+    });
+    this.screen.update(this.snapshot());
+    requestAnimationFrame(this.frame);
+  }
+  private snapshot(): Snapshot {
+    return {
+      status: this.status,
+      distance: this.distance,
+      score: runScore(this.distance, this.runCoins),
+      runCoins: this.runCoins,
+      lane: this.lane,
+      side: this.side,
+      speed: runSpeed(this.distance),
+      progress: this.progress,
+    };
+  }
+  private start(): void {
+    this.world.reset();
+    this.status = 'running';
+    this.lane = 0;
+    this.side = 1;
+    this.distance = 0;
+    this.runCoins = 0;
+    this.screen.update(this.snapshot());
+  }
+  private pause(): void {
+    if (this.status === 'running') {
+      this.status = 'paused';
+      this.screen.update(this.snapshot());
+    }
+  }
+  private handle(action: Action): void {
+    if (action === 'pause') {
+      if (this.status === 'paused') {
+        this.status = 'running';
+        this.screen.update(this.snapshot());
+      } else this.pause();
+      return;
+    }
+    if (this.status !== 'running') return;
+    if (action === 'left' || action === 'right')
+      this.lane = nextLane(this.lane, action === 'left' ? -1 : 1);
+    else {
+      this.side = switchSide(this.side);
+      feedback('flip');
+    }
+    this.screen.update(this.snapshot());
+  }
+  private end(): void {
+    this.status = 'over';
+    const score = runScore(this.distance, this.runCoins);
+    this.progress = {
+      ...this.progress,
+      best: Math.max(this.progress.best, score),
+      coins: this.progress.coins + this.runCoins,
+    };
+    void saveProgress(this.progress);
+    feedback('crash');
+    this.screen.update(this.snapshot());
+  }
+  private readonly frame = (time: number): void => {
+    const dt = Math.min((time - (this.lastTime || time)) / 1000, 0.05);
+    this.lastTime = time;
+    if (!this.backgrounded) {
+      if (this.status === 'running') {
+        this.distance += runSpeed(this.distance) * dt;
+        this.world.step(
+          dt,
+          runSpeed(this.distance),
+          this.lane,
+          this.side,
+          (kind) => {
+            if (kind === 'coin') {
+              this.runCoins++;
+              feedback('coin');
+            } else if (this.status === 'running') this.end();
+          },
+        );
+        this.screen.update(this.snapshot());
+      }
+      this.world.render();
+    }
+    requestAnimationFrame(this.frame);
+  };
+}

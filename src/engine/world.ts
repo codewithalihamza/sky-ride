@@ -1,0 +1,140 @@
+import * as THREE from 'three';
+import { createSky } from '../environments/sky';
+import { createRider } from '../entities/rider';
+import { createTrackSegment, type Segment } from '../procedural/track';
+import { animateRider } from '../animations/motion';
+import { updateCamera } from '../camera/follow';
+import { createTrail } from '../effects/particles';
+import { LANE_SPACING, SEGMENT_LENGTH } from '../config/game';
+import type { Side } from '../types/game';
+
+export class World {
+  readonly renderer: THREE.WebGLRenderer;
+  readonly scene = new THREE.Scene();
+  readonly camera = new THREE.PerspectiveCamera(58, 1, 0.1, 500);
+  readonly segments: Segment[] = [];
+  readonly rider: THREE.Group;
+  private readonly board: THREE.Mesh;
+  private readonly trail: (x: number, y: number, dt: number) => void;
+  private readonly sky: THREE.Group;
+  private nextIndex = 0;
+  private elapsed = 0;
+  private width = 0;
+  private height = 0;
+  constructor(container: HTMLElement, boardIndex: number) {
+    this.renderer = new THREE.WebGLRenderer({
+      antialias: true,
+      powerPreference: 'high-performance',
+      alpha: false,
+    });
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    this.renderer.toneMappingExposure = 1.5;
+    this.renderer.shadowMap.enabled = true;
+    this.renderer.shadowMap.type = THREE.PCFShadowMap;
+    container.appendChild(this.renderer.domElement);
+    this.sky = createSky(this.scene);
+    const rider = createRider(boardIndex);
+    this.rider = rider.group;
+    this.board = rider.board;
+    this.rider.position.y = -0.05;
+    this.scene.add(this.rider);
+    this.trail = createTrail(this.scene);
+    this.camera.position.set(0, 4, 10);
+    this.resize();
+    window.addEventListener('resize', this.resize);
+    this.reset();
+  }
+  readonly resize = (): void => {
+    const width =
+      this.renderer.domElement.parentElement?.clientWidth || window.innerWidth;
+    const height =
+      this.renderer.domElement.parentElement?.clientHeight ||
+      window.innerHeight;
+    if (width === this.width && height === this.height) return;
+    this.width = width;
+    this.height = height;
+    this.camera.aspect = width / height;
+    this.camera.updateProjectionMatrix();
+    this.renderer.setSize(width, height, false);
+  };
+  setBoard(color: number): void {
+    (this.board.material as THREE.MeshStandardMaterial).color.setHex(color);
+  }
+  reset(): void {
+    for (const segment of this.segments) this.removeSegment(segment);
+    this.segments.length = 0;
+    this.nextIndex = 0;
+    this.elapsed = 0;
+    this.rider.position.set(0, -0.05, 0);
+    this.rider.rotation.set(0, 0, 0);
+    for (let i = 0; i < 13; i++) this.addSegment();
+  }
+  private addSegment(): void {
+    const previous = this.segments.at(-1);
+    const segment = createTrackSegment(this.nextIndex++);
+    if (previous)
+      segment.group.position.z = previous.group.position.z - SEGMENT_LENGTH;
+    this.segments.push(segment);
+    this.scene.add(segment.group);
+  }
+  private removeSegment(segment: Segment): void {
+    this.scene.remove(segment.group);
+    segment.group.traverse((object) => {
+      if (object instanceof THREE.Mesh) object.geometry.dispose();
+    });
+  }
+  step(
+    dt: number,
+    speed: number,
+    lane: number,
+    side: Side,
+    onItem: (kind: 'coin' | 'hazard') => void,
+  ): void {
+    this.elapsed += dt;
+    this.sky.position.z = (this.sky.position.z + speed * dt * 0.12) % 14;
+    for (const segment of this.segments) {
+      segment.group.position.z += speed * dt;
+      for (const item of segment.items) {
+        if (item.data.hit) continue;
+        const z = segment.group.position.z + item.data.z;
+        item.mesh.rotation.y += dt * 2.3;
+        if (
+          Math.abs(z) < 0.8 &&
+          item.data.lane === lane &&
+          item.data.side === side
+        ) {
+          item.data.hit = true;
+          item.mesh.visible = false;
+          onItem(item.data.kind);
+        }
+      }
+    }
+    while (this.segments[0]?.group.position.z > SEGMENT_LENGTH * 1.5) {
+      const old = this.segments.shift()!;
+      this.removeSegment(old);
+      this.addSegment();
+    }
+    const targetY = side === 1 ? -0.05 : -2.66;
+    animateRider(
+      this.rider,
+      lane * LANE_SPACING,
+      targetY,
+      side,
+      this.elapsed,
+      dt,
+    );
+    updateCamera(this.camera, this.rider.position.x, this.rider.position.y, dt);
+    this.trail(this.rider.position.x, this.rider.position.y - side * 0.25, dt);
+  }
+  render(): void {
+    this.resize();
+    this.renderer.render(this.scene, this.camera);
+  }
+  destroy(): void {
+    window.removeEventListener('resize', this.resize);
+    this.renderer.dispose();
+    this.renderer.domElement.remove();
+  }
+}
