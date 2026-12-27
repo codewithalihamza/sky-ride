@@ -13,6 +13,7 @@ import { bindInput, type Action } from '../input/gestures';
 import { loadProgress, saveProgress } from '../storage/progress';
 import type { Progress, RunStatus, Side, Snapshot } from '../types/game';
 import { Screen } from '../ui/screen';
+import type { RiderAnimation } from '../animations/motion';
 
 export class Game {
   private readonly screen: Screen;
@@ -25,6 +26,7 @@ export class Game {
   private runCoins = 0;
   private lastTime = 0;
   private backgrounded = false;
+  private animation: RiderAnimation = 'idle';
   private readonly cinematicPreview = new URLSearchParams(
     window.location.search,
   ).has('preview');
@@ -84,10 +86,12 @@ export class Game {
   }
   private start(): void {
     this.screen.root.classList.remove('cinematic-preview');
+    this.world.rider.rotation.y = 0;
     this.world.reset();
     this.status = 'running';
     this.lane = 0;
     this.side = 1;
+    this.animation = 'hoverboarding';
     this.distance = 0;
     this.runCoins = 0;
     this.screen.update(this.snapshot());
@@ -107,16 +111,25 @@ export class Game {
       return;
     }
     if (this.status !== 'running') return;
-    if (action === 'left' || action === 'right')
+    if (action === 'left' || action === 'right') {
       this.lane = nextLane(this.lane, action === 'left' ? -1 : 1);
-    else {
+      this.animation = action === 'left' ? 'lean-left' : 'lean-right';
+      window.setTimeout(() => {
+        if (this.status === 'running') this.animation = 'hoverboarding';
+      }, 320);
+    } else {
       this.side = switchSide(this.side);
+      this.animation = 'gravity-switch';
       feedback('flip');
+      window.setTimeout(() => {
+        if (this.status === 'running') this.animation = 'hoverboarding';
+      }, 480);
     }
     this.screen.update(this.snapshot());
   }
   private end(): void {
     this.status = 'over';
+    this.animation = 'collision';
     const score = runScore(this.distance, this.runCoins);
     this.progress = {
       ...this.progress,
@@ -139,6 +152,7 @@ export class Game {
           this.lane,
           this.side,
           this.distance,
+          this.animation,
           (kind) => {
             if (kind === 'coin') {
               this.runCoins++;

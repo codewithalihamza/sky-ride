@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { createSky, type SkyEnvironment } from '../environments/sky';
 import { createRider } from '../entities/rider';
+import type { RiderRig } from '../entities/rider';
 import { createTrackSegment, type Segment } from '../procedural/track';
 import { animateRider } from '../animations/motion';
 import { updateCamera } from '../camera/follow';
@@ -9,6 +10,8 @@ import { LANE_SPACING, SEGMENT_LENGTH } from '../config/game';
 import type { Side } from '../types/game';
 import { trackCenterAt, trackHeightAt } from '../procedural/path';
 import { smooth } from '../utils/math';
+import type { RiderAnimation } from '../animations/motion';
+import { loadCharacterModel } from '../entities/model';
 
 export class World {
   readonly renderer: THREE.WebGLRenderer;
@@ -16,7 +19,7 @@ export class World {
   readonly camera = new THREE.PerspectiveCamera(58, 1, 0.1, 500);
   readonly segments: Segment[] = [];
   readonly rider: THREE.Group;
-  private readonly board: THREE.Mesh;
+  private readonly rig: RiderRig;
   private readonly trail: (x: number, y: number, dt: number) => void;
   private readonly sky: SkyEnvironment;
   private nextIndex = 0;
@@ -39,10 +42,16 @@ export class World {
     container.appendChild(this.renderer.domElement);
     this.sky = createSky(this.scene);
     const rider = createRider(boardIndex);
+    this.rig = rider;
     this.rider = rider.group;
-    this.board = rider.board;
     this.rider.position.y = -0.05;
     this.scene.add(this.rider);
+    void loadCharacterModel().then((loaded) => {
+      if (!loaded) return;
+      loaded.scene.scale.setScalar(1);
+      loaded.scene.position.y = -0.02;
+      this.rider.add(loaded.scene);
+    });
     this.trail = createTrail(this.scene);
     this.camera.position.set(0, 4, 10);
     this.resize();
@@ -63,7 +72,7 @@ export class World {
     this.renderer.setSize(width, height, false);
   };
   setBoard(color: number): void {
-    (this.board.material as THREE.MeshStandardMaterial).color.setHex(color);
+    (this.rig.board.material as THREE.MeshStandardMaterial).color.setHex(color);
   }
   reset(): void {
     for (const segment of this.segments) this.removeSegment(segment);
@@ -94,6 +103,7 @@ export class World {
     lane: number,
     side: Side,
     distance: number,
+    action: RiderAnimation,
     onItem: (kind: 'coin' | 'hazard') => void,
   ): void {
     this.elapsed += dt;
@@ -121,12 +131,14 @@ export class World {
     }
     const targetY = trackHeightAt(distance) + (side === 1 ? -0.05 : -2.66);
     animateRider(
-      this.rider,
+      this.rig,
       trackCenterAt(distance) + lane * LANE_SPACING,
       targetY,
       side,
       this.elapsed,
       dt,
+      lane * LANE_SPACING + trackCenterAt(distance) - this.rider.position.x,
+      action,
     );
     updateCamera(this.camera, this.rider.position.x, this.rider.position.y, dt);
     this.trail(this.rider.position.x, this.rider.position.y - side * 0.25, dt);
@@ -136,6 +148,25 @@ export class World {
     this.ambienceTime += dt;
     this.sky.update(this.ambienceTime, distance);
     if (preview) {
+      animateRider(
+        this.rig,
+        0,
+        trackHeightAt(0) - 0.05,
+        1,
+        this.ambienceTime,
+        dt,
+        0,
+        'hoverboarding',
+      );
+      this.rig.group.position.y =
+        0.1 + Math.sin(this.ambienceTime * 1.25) * 0.12;
+      this.rig.group.rotation.y =
+        Math.sin(this.ambienceTime * 0.32) * 0.36 + Math.PI / 2;
+      this.rig.boardRoot.rotation.z = Math.sin(this.ambienceTime * 1.4) * 0.07;
+      this.rig.leftArm.rotation.z =
+        -0.42 + Math.sin(this.ambienceTime * 1.6) * 0.12;
+      this.rig.rightArm.rotation.z =
+        0.42 - Math.sin(this.ambienceTime * 1.6) * 0.12;
       this.camera.position.x = smooth(
         this.camera.position.x,
         Math.sin(this.ambienceTime * 0.2) * 0.65,
@@ -155,7 +186,7 @@ export class World {
         1.3,
         dt,
       );
-      this.camera.lookAt(0, 0, -36);
+      this.camera.lookAt(0, 0.7, -22);
     } else this.camera.position.z = smooth(this.camera.position.z, 10, 2, dt);
     this.renderer.render(this.scene, this.camera);
   }

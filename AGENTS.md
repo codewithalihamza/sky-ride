@@ -12,6 +12,7 @@
 - Keep core loop, rendering, camera, input, gameplay rules, procedural generation, persistence, audio and UI in separate modules.
 - Prefer simple data and small modules over framework-like abstraction. Dispose removed Three.js objects and cap active segments.
 - Add assets in `src/assets`; GLB/GLTF may be loaded locally when introduced. Never depend on a network asset at runtime.
+- Keep the original Zephyr rider identity and hoverboard geometry/material source in the repository. Optional GLB output must be generated only from the local Blender pipeline and load from `src/assets`.
 
 ## Visual direction
 

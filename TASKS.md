@@ -25,3 +25,12 @@
 - [x] Scroll and recycle island scenery during runs for endless parallax.
 - [x] Capture and inspect phone and desktop WebGL previews in `docs/screenshots/`.
 - [ ] Measure frame rate and adjust quality on a midrange Android device.
+
+## Playable character
+
+- [x] Replace the simple rider with original detailed Three.js character and aerodynamic hoverboard geometry.
+- [x] Add blended hover, lane lean, gravity switch, running, jump, landing, duck, collision, and victory animation states.
+- [x] Add board core, pulsing thrusters, and energy trails.
+- [x] Add cinematic character preview and optional local GLB loader.
+- [x] Add reproducible Blender Python character, rig, action, and GLB export script.
+- [ ] Run the Blender pipeline and inspect the exported GLB (Blender is not installed in this environment).
