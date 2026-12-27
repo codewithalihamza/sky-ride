@@ -125,13 +125,18 @@ export class Game {
     }
     if (this.status !== 'running') return;
     if (action === 'gravity') {
-      const { zone, obstacles } = this.world.getGravityWindow(this.distance, this.lane, this.side);
-      if (!canSwitchGravity(this.motion, zone, obstacles, this.lane, this.distance + 2)) return;
+      const { zone, obstacles } = this.world.getGravityWindow(
+        this.distance,
+        this.lane,
+        this.side,
+      );
       if (!switchGravity(this.motion, zone, obstacles)) return;
       this.side = this.motion.side;
       this.animation = 'gravity-switch';
       feedback('flip');
-      window.setTimeout(() => { if (this.status === 'running') this.animation = 'hoverboarding'; }, 420);
+      window.setTimeout(() => {
+        if (this.status === 'running') this.animation = 'hoverboarding';
+      }, 420);
       return;
     }
     if (action === 'left' || action === 'right') {
@@ -186,14 +191,42 @@ export class Game {
             this.animation,
             this.motion,
             (kind, itemLane) => {
-              if (kind === 'coin') { this.runCoins++; feedback('coin'); }
-              else if (kind === 'hazard' && collidesWithObstacle(0, itemLane, this.lane, this.motion.duckRemaining > 0, this.motion.verticalPosition > 0.15)) this.end();
+              if (kind === 'coin') {
+                this.runCoins++;
+                feedback('coin');
+              } else if (
+                kind === 'hazard' &&
+                collidesWithObstacle(
+                  0,
+                  itemLane,
+                  this.lane,
+                  this.motion.duckRemaining > 0,
+                  this.motion.verticalPosition > 0.15,
+                )
+              )
+                this.end();
             },
           );
           this.accumulator -= FIXED_STEP;
           steps++;
         }
         this.screen.update(this.snapshot());
+        const { zone, obstacles } = this.world.getGravityWindow(
+          this.distance,
+          this.lane,
+          this.side,
+        );
+        this.screen.setGravityState(
+          canSwitchGravity(
+            this.motion,
+            zone,
+            obstacles,
+            this.lane,
+            this.distance + 2,
+          ),
+          this.motion.gravityCooldown,
+          this.side,
+        );
       }
       this.world.render(dt, this.status === 'menu', this.distance);
     }

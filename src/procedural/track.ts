@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { LANE_SPACING, SEGMENT_LENGTH, TRACK_WIDTH } from '../config/game';
-import { createSegmentPlan } from './generator';
+import { createSegmentPlan, type SegmentPlan } from './generator';
 import { segmentDistance, trackCenterAt, trackHeightAt } from './path';
 import { glow, mat, mesh } from '../rendering/materials';
 import type { GravityZone, TrackItem } from '../types/game';
@@ -28,6 +28,11 @@ const metal = mat(0x35606b, 0.3, 0.55);
 const energy = new THREE.MeshBasicMaterial({ color: 0x54f9f0 });
 const gold = mat(0xffd768, 0.2, 0.65);
 const purple = mat(0xff648d, 0.28, 0.2);
+const zoneMaterial = new THREE.MeshBasicMaterial({
+  color: 0x79fff2,
+  transparent: true,
+  opacity: 0.8,
+});
 
 function ribbon(
   index: number,
@@ -63,37 +68,156 @@ function ribbon(
   surface.receiveShadow = true;
 }
 
-export function createTrackSegment(index: number): Segment {
-  const plan = createSegmentPlan(index);
-  const group = new THREE.Group();
-  group.position.z = -index * SEGMENT_LENGTH;
+export function createTrackSegment(
+  index: number | SegmentPlan,
+  reusable?: THREE.Group,
+): Segment {
+  const plan = typeof index === 'number' ? createSegmentPlan(index) : index;
+  const segmentIndex = plan.index;
+  const group = reusable ?? new THREE.Group();
+  for (const child of [...group.children]) {
+    group.remove(child);
+    child.traverse((object) => {
+      if (object instanceof THREE.Mesh) object.geometry.dispose();
+    });
+  }
+  group.position.z = -segmentIndex * SEGMENT_LENGTH;
   const bounds = [-TRACK_WIDTH / 2, -1.13, 1.13, TRACK_WIDTH / 2];
-  for (let lane = 0; lane < 3; lane++)
+  for (let lane = 0; lane < 3; lane++) {
+    if (plan.template === 'broken-bridge' && lane === 1) {
+      ribbon(
+        segmentIndex,
+        bounds[lane],
+        bounds[lane + 1],
+        0.045,
+        laneSurface[lane],
+        group,
+        -SEGMENT_LENGTH / 2,
+        -1.4,
+      );
+      ribbon(
+        segmentIndex,
+        bounds[lane],
+        bounds[lane + 1],
+        0.045,
+        laneSurface[lane],
+        group,
+        1.4,
+        SEGMENT_LENGTH / 2,
+      );
+      continue;
+    }
     ribbon(
-      index,
+      segmentIndex,
       bounds[lane],
       bounds[lane + 1],
       0.045,
       laneSurface[lane],
       group,
     );
-  ribbon(index, -TRACK_WIDTH / 2, TRACK_WIDTH / 2, -0.54, deck, group);
+  }
+  if (plan.template === 'moving-platform') {
+    for (const lane of [-1, 0, 1]) {
+      const platform = mesh(
+        new THREE.BoxGeometry(2.1, 0.22, 4),
+        mat(0x647c9c, 0.32, 0.45),
+        group,
+        lane * LANE_SPACING,
+        trackHeightAt(segmentIndex * SEGMENT_LENGTH) - 0.82,
+        0,
+      );
+      platform.userData.motionPhase = lane * 1.2;
+      platform.userData.baseY = platform.position.y;
+    }
+  }
+  if (plan.template === 'speed-boost') {
+    for (let z = -4; z <= 4; z += 1.6)
+      ribbon(
+        segmentIndex,
+        -3.15,
+        3.15,
+        0.085,
+        energy,
+        group,
+        z - 0.08,
+        z + 0.08,
+      );
+  }
+  if (plan.template === 'alternative-route') {
+    for (const lane of [-1, 1]) {
+      const branch = mesh(
+        new THREE.BoxGeometry(0.18, 0.2, 9),
+        metal,
+        group,
+        lane * 4.5,
+        trackHeightAt(segmentIndex * SEGMENT_LENGTH) - 0.48,
+        -1,
+      );
+      branch.rotation.y = lane * 0.2;
+    }
+  }
+  if (plan.template === 'narrow-bridge') {
+    for (const x of [-2.45, 2.45]) {
+      ribbon(segmentIndex, x - 0.06, x + 0.06, 0.31, energy, group);
+      mesh(
+        new THREE.CylinderGeometry(0.07, 0.12, 0.72, 7),
+        metal,
+        group,
+        x,
+        0.1,
+        -4.8,
+      );
+      mesh(
+        new THREE.CylinderGeometry(0.07, 0.12, 0.72, 7),
+        metal,
+        group,
+        x,
+        0.1,
+        4.8,
+      );
+    }
+  }
+  ribbon(segmentIndex, -TRACK_WIDTH / 2, TRACK_WIDTH / 2, -0.54, deck, group);
   if (plan.gravityZone) {
-    const zoneMaterial = new THREE.MeshBasicMaterial({ color: 0x79fff2, transparent: true, opacity: 0.8 });
     for (const z of [-4.3, 4.3]) {
-      ribbon(index, -3.7, -3.52, 0.24, zoneMaterial, group, z - 0.15, z + 0.15);
-      ribbon(index, 3.52, 3.7, 0.24, zoneMaterial, group, z - 0.15, z + 0.15);
-      const hoop = mesh(new THREE.TorusGeometry(2.2, 0.045, 6, 28), glow(0x75fff1), group, trackCenterAt(index * SEGMENT_LENGTH + z), trackHeightAt(index * SEGMENT_LENGTH + z) - 0.72, z);
+      ribbon(
+        segmentIndex,
+        -3.7,
+        -3.52,
+        0.24,
+        zoneMaterial,
+        group,
+        z - 0.15,
+        z + 0.15,
+      );
+      ribbon(
+        segmentIndex,
+        3.52,
+        3.7,
+        0.24,
+        zoneMaterial,
+        group,
+        z - 0.15,
+        z + 0.15,
+      );
+      const hoop = mesh(
+        new THREE.TorusGeometry(2.2, 0.045, 6, 28),
+        glow(0x75fff1),
+        group,
+        trackCenterAt(segmentIndex * SEGMENT_LENGTH + z),
+        trackHeightAt(segmentIndex * SEGMENT_LENGTH + z) - 0.72,
+        z,
+      );
       hoop.scale.set(1.72, 0.38, 1);
       hoop.rotation.x = Math.PI / 2;
     }
   }
   for (const x of [-TRACK_WIDTH / 2, TRACK_WIDTH / 2]) {
-    ribbon(index, x - 0.11, x + 0.11, 0.17, metal, group);
-    ribbon(index, x - 0.055, x + 0.055, 0.2, energy, group);
+    ribbon(segmentIndex, x - 0.11, x + 0.11, 0.17, metal, group);
+    ribbon(segmentIndex, x - 0.055, x + 0.055, 0.2, energy, group);
   }
   for (const x of [-1.13, 1.13, -3.28, 3.28])
-    ribbon(index, x - 0.055, x + 0.055, 0.072, white, group);
+    ribbon(segmentIndex, x - 0.055, x + 0.055, 0.072, white, group);
   const borderGeometry = new THREE.BoxGeometry(0.72, 0.62, 0.84);
   const boltGeometry = new THREE.CylinderGeometry(0.055, 0.055, 0.025, 6);
   const borderInstances = borderMaterials.map(
@@ -105,10 +229,10 @@ export function createTrackSegment(index: number): Segment {
   const dummy = new THREE.Object3D();
   for (let z = -5.5, n = 0; z < 6; z += 0.92, n++) {
     for (const side of [-1, 1]) {
-      const h0 = trackHeightAt(segmentDistance(index, z - 0.41));
-      const h1 = trackHeightAt(segmentDistance(index, z + 0.41));
+      const h0 = trackHeightAt(segmentDistance(segmentIndex, z - 0.41));
+      const h1 = trackHeightAt(segmentDistance(segmentIndex, z + 0.41));
       dummy.position.set(
-        side * 4.21 + trackCenterAt(segmentDistance(index, z)),
+        side * 4.21 + trackCenterAt(segmentDistance(segmentIndex, z)),
         (h0 + h1) / 2 - 0.19,
         z,
       );
@@ -116,8 +240,8 @@ export function createTrackSegment(index: number): Segment {
       dummy.updateMatrix();
       borderInstances[n % 3].setMatrixAt(counts[n % 3]++, dummy.matrix);
       dummy.position.set(
-        side * 4.21 + trackCenterAt(segmentDistance(index, z)),
-        trackHeightAt(segmentDistance(index, z)) + 0.14,
+        side * 4.21 + trackCenterAt(segmentDistance(segmentIndex, z)),
+        trackHeightAt(segmentDistance(segmentIndex, z)) + 0.14,
         z,
       );
       dummy.rotation.set(0, 0, Math.PI / 2);
@@ -134,13 +258,13 @@ export function createTrackSegment(index: number): Segment {
   boltInstances.instanceMatrix.needsUpdate = true;
   group.add(boltInstances);
   if (plan.arch) {
-    const h = trackHeightAt(index * SEGMENT_LENGTH);
+    const h = trackHeightAt(segmentIndex * SEGMENT_LENGTH);
     for (const x of [-4.6, 4.6]) {
       mesh(
         new THREE.CylinderGeometry(0.14, 0.22, 3.6, 8),
         metal,
         group,
-        x + trackCenterAt(index * SEGMENT_LENGTH),
+        x + trackCenterAt(segmentIndex * SEGMENT_LENGTH),
         h + 0.9,
         0,
       );
@@ -148,7 +272,7 @@ export function createTrackSegment(index: number): Segment {
         new THREE.SphereGeometry(0.24, 8, 6),
         energy,
         group,
-        x + trackCenterAt(index * SEGMENT_LENGTH),
+        x + trackCenterAt(segmentIndex * SEGMENT_LENGTH),
         h + 2.7,
         0,
       );
@@ -157,7 +281,7 @@ export function createTrackSegment(index: number): Segment {
       new THREE.BoxGeometry(9.1, 0.16, 0.18),
       metal,
       group,
-      trackCenterAt(index * SEGMENT_LENGTH),
+      trackCenterAt(segmentIndex * SEGMENT_LENGTH),
       h + 2.7,
       0,
     );
@@ -165,8 +289,9 @@ export function createTrackSegment(index: number): Segment {
   const items = plan.items.map((data) => {
     const item = new THREE.Group();
     item.position.set(
-      data.lane * LANE_SPACING + trackCenterAt(segmentDistance(index, data.z)),
-      trackHeightAt(segmentDistance(index, data.z)) +
+      data.lane * LANE_SPACING +
+        trackCenterAt(segmentDistance(segmentIndex, data.z)),
+      trackHeightAt(segmentDistance(segmentIndex, data.z)) +
         (data.side === 1 ? -0.05 : -1.58),
       data.z,
     );

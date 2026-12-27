@@ -28,13 +28,41 @@ export class Screen {
     root
       .querySelector('#pause')!
       .addEventListener('click', () => this.onPause());
-    root.querySelector('#jump')!.addEventListener('click', () => this.onAction('jump'));
-    root.querySelector('#duck')!.addEventListener('pointerdown', () => this.onAction('duck'));
-    root.querySelector('#gravity')!.addEventListener('click', () => this.onGravity());
-    root.querySelector('#tutorial')?.addEventListener('click', () => this.onTutorial());
+    root
+      .querySelector('#jump')!
+      .addEventListener('click', () => this.onAction('jump'));
+    root
+      .querySelector('#duck')!
+      .addEventListener('pointerdown', () => this.onAction('duck'));
+    root
+      .querySelector('#gravity')!
+      .addEventListener('click', () => this.onGravity());
+    root
+      .querySelector('#tutorial')
+      ?.addEventListener('click', () => this.onTutorial());
   }
   get worldElement(): HTMLElement {
     return this.root.querySelector('#world')!;
+  }
+  setGravityState(available: boolean, cooldown: number, side: number): void {
+    const button = this.root.querySelector<HTMLButtonElement>('#gravity');
+    if (button) {
+      button.disabled = !available;
+      button.title = available
+        ? 'Switch to the other track surface'
+        : cooldown > 0
+          ? `Gravity charging ${cooldown.toFixed(1)}s`
+          : 'Wait for a glowing gravity gate';
+      button.classList.toggle('gravity-ready', available);
+    }
+    this.side.textContent =
+      side === 1
+        ? available
+          ? '✦ FLIP ROUTE READY'
+          : '↑ SKY SURFACE'
+        : available
+          ? '✦ RETURN GATE READY'
+          : '↓ UNDERSIDE';
   }
   update(snapshot: Snapshot): void {
     this.score.textContent = snapshot.score.toLocaleString();
@@ -49,7 +77,9 @@ export class Screen {
     this.root
       .querySelector('#pause')!
       .classList.toggle('visible', snapshot.status === 'running');
-    this.root.querySelector('#touch-actions')!.classList.toggle('visible', snapshot.status === 'running');
+    this.root
+      .querySelector('#touch-actions')!
+      .classList.toggle('visible', snapshot.status === 'running');
     this.root
       .querySelector('#hint')!
       .classList.toggle('visible', snapshot.status === 'running');

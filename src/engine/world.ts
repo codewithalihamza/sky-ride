@@ -14,12 +14,16 @@ import type { RiderAnimation } from '../animations/motion';
 import { loadCharacterModel } from '../entities/model';
 import type { MotionState } from '../gameplay/rules';
 import type { GravityZone, TrackItem } from '../types/game';
+import { TrackGenerator } from '../procedural/generator';
+import { ObjectPool } from '../procedural/pool';
 
 export class World {
   readonly renderer: THREE.WebGLRenderer;
   readonly scene = new THREE.Scene();
   readonly camera = new THREE.PerspectiveCamera(58, 1, 0.1, 500);
   readonly segments: Segment[] = [];
+  private readonly segmentPool = new ObjectPool<THREE.Group>(18);
+  private generator = new TrackGenerator(0x5a17c0de);
   readonly rider: THREE.Group;
   private readonly rig: RiderRig;
   private readonly trail: (x: number, y: number, dt: number) => void;
@@ -30,7 +34,8 @@ export class World {
   private width = 0;
   private height = 0;
   private gravityRoll = 0;
-  private reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  private reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)')
+    .matches;
   constructor(container: HTMLElement, boardIndex: number) {
     this.renderer = new THREE.WebGLRenderer({
       antialias: true,
@@ -78,28 +83,63 @@ export class World {
   setBoard(color: number): void {
     (this.rig.board.material as THREE.MeshStandardMaterial).color.setHex(color);
   }
-  getGravityWindow(distance: number, lane: number, side: Side): { zone?: GravityZone; obstacles: TrackItem[] } {
-    const active = this.segments.find((segment) => segment.gravityZone && Math.abs(segment.group.position.z + (segment.gravityZone.start + segment.gravityZone.end) * 0.5) < 3.8);
+  getGravityWindow(
+    distance: number,
+    lane: number,
+    side: Side,
+  ): { zone?: GravityZone; obstacles: TrackItem[] } {
+    const active = this.segments.find(
+      (segment) =>
+        segment.gravityZone &&
+        Math.abs(
+          segment.group.position.z +
+            (segment.gravityZone.start + segment.gravityZone.end) * 0.5,
+        ) < 3.8,
+    );
     const obstacles: TrackItem[] = [];
-    for (const segment of this.segments) for (const item of segment.items) {
-      const relativeZ = segment.group.position.z + item.data.z;
-      if (item.data.kind === 'hazard' && !item.data.hit && item.data.side === (side === 1 ? -1 : 1) && Math.abs(relativeZ) < 4) obstacles.push({ ...item.data, z: relativeZ });
-    }
+    for (const segment of this.segments)
+      for (const item of segment.items) {
+        const relativeZ = segment.group.position.z + item.data.z;
+        if (
+          item.data.kind === 'hazard' &&
+          !item.data.hit &&
+          item.data.side === (side === 1 ? -1 : 1) &&
+          Math.abs(relativeZ) < 4
+        )
+          obstacles.push({ ...item.data, z: relativeZ });
+      }
     const zone = active?.gravityZone;
-    return { zone: zone ? { ...zone, start: distance - 1, end: distance + 4, safe: !obstacles.some((item) => item.lane === lane && item.z > 0) } : undefined, obstacles };
+    return {
+      zone: zone
+        ? {
+            ...zone,
+            start: distance - 1,
+            end: distance + 4,
+            safe: !obstacles.some((item) => item.lane === lane && item.z > 0),
+          }
+        : undefined,
+      obstacles,
+    };
   }
   reset(): void {
     for (const segment of this.segments) this.removeSegment(segment);
     this.segments.length = 0;
-    this.nextIndex = -2;
+    this.generator = new TrackGenerator(0x5a17c0de);
+    this.nextIndex = 0;
     this.elapsed = 0;
     this.rider.position.set(0, trackHeightAt(0) - 0.05, 0);
     this.rider.rotation.set(0, 0, 0);
-    for (let i = 0; i < 16; i++) this.addSegment();
+    for (let i = 0; i < 18; i++) this.addSegment();
   }
   private addSegment(): void {
     const previous = this.segments.at(-1);
-    const segment = createTrackSegment(this.nextIndex++);
+    this.generator.setProgression(this.nextIndex / 700);
+    const plan = this.generator.generate();
+    this.nextIndex++;
+    const segment = createTrackSegment(
+      plan,
+      this.segmentPool.acquire(() => new THREE.Group()),
+    );
     if (previous)
       segment.group.position.z = previous.group.position.z - SEGMENT_LENGTH;
     this.segments.push(segment);
@@ -107,9 +147,18 @@ export class World {
   }
   private removeSegment(segment: Segment): void {
     this.scene.remove(segment.group);
+    segment.group.position.set(0, 0, 0);
     segment.group.traverse((object) => {
       if (object instanceof THREE.Mesh) object.geometry.dispose();
     });
+    segment.group.clear();
+    this.segmentPool.release(segment.group);
+  }
+  get trackSegmentCount(): number {
+    return this.segments.length;
+  }
+  get pooledSegmentCount(): number {
+    return this.segmentPool.size;
   }
   step(
     dt: number,
@@ -124,6 +173,15 @@ export class World {
     this.elapsed += dt;
     for (const segment of this.segments) {
       segment.group.position.z += speed * dt;
+      segment.group.traverse((object) => {
+        if (
+          object instanceof THREE.Mesh &&
+          typeof object.userData.baseY === 'number'
+        )
+          object.position.y =
+            object.userData.baseY +
+            Math.sin(this.elapsed * 2.4 + object.userData.motionPhase) * 0.32;
+      });
       for (const item of segment.items) {
         if (item.data.hit) continue;
         const z = segment.group.position.z + item.data.z;
@@ -146,7 +204,8 @@ export class World {
     }
     const jump = motion.verticalPosition;
     const duck = motion.duckRemaining > 0;
-    const targetY = trackHeightAt(distance) + (side === 1 ? -0.05 : -1.58) - side * jump;
+    const targetY =
+      trackHeightAt(distance) + (side === 1 ? -0.05 : -1.58) + side * jump;
     animateRider(
       this.rig,
       trackCenterAt(distance) + lane * LANE_SPACING,
@@ -157,9 +216,19 @@ export class World {
       lane * LANE_SPACING + trackCenterAt(distance) - this.rider.position.x,
       duck ? 'ducking' : jump > 0.08 ? 'jumping' : action,
     );
-    updateCamera(this.camera, this.rider.position.x, this.rider.position.y, dt, speed, this.elapsed);
+    updateCamera(
+      this.camera,
+      this.rider.position.x,
+      this.rider.position.y,
+      dt,
+      speed,
+      this.elapsed,
+    );
     const desiredRoll = side === 1 ? 0 : Math.PI;
-    this.gravityRoll = this.reducedMotion ? desiredRoll : this.gravityRoll + (desiredRoll - this.gravityRoll) * (1 - Math.exp(-5 * dt));
+    this.gravityRoll = this.reducedMotion
+      ? desiredRoll
+      : this.gravityRoll +
+        (desiredRoll - this.gravityRoll) * (1 - Math.exp(-5 * dt));
     this.camera.rotateZ(this.gravityRoll);
     this.trail(this.rider.position.x, this.rider.position.y - side * 0.25, dt);
   }

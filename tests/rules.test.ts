@@ -3,6 +3,7 @@ import {
   canUnlock,
   collides,
   collidesWithObstacle,
+  canSwitchGravity,
   advanceMotion,
   createMotionState,
   defaultProgress,
@@ -11,6 +12,7 @@ import {
   requestJump,
   runScore,
   runSpeed,
+  switchGravity,
   switchSide,
   unlock,
   FIXED_STEP,
@@ -65,9 +67,12 @@ describe('run rules', () => {
   it('moves smoothly and consistently at fixed simulation steps', () => {
     const one = createMotionState();
     const two = createMotionState();
-    one.lane = 1; two.lane = 1;
+    one.lane = 1;
+    two.lane = 1;
     for (let i = 0; i < 60; i++) advanceMotion(one, FIXED_STEP);
-    for (let i = 0; i < 30; i++) { advanceMotion(two, FIXED_STEP * 2); }
+    for (let i = 0; i < 30; i++) {
+      advanceMotion(two, FIXED_STEP * 2);
+    }
     expect(one.distance).toBeCloseTo(two.distance, 5);
     expect(one.lanePosition).toBeCloseTo(two.lanePosition, 3);
     expect(one.lanePosition).toBeGreaterThan(0.99);
@@ -89,5 +94,45 @@ describe('run rules', () => {
     expect(collidesWithObstacle(0, 1, 1, false, true)).toBe(false);
     expect(collidesWithObstacle(0, 1, 1, true, false)).toBe(false);
     expect(collidesWithObstacle(2, 1, 1, false, false)).toBe(false);
+  });
+  it('switches only in safe gravity zones and enforces cooldown', () => {
+    const state = createMotionState();
+    const zone = {
+      start: -1,
+      end: 8,
+      upperLanes: [0, 1],
+      safe: true,
+      route: 'upper' as const,
+    };
+    expect(canSwitchGravity(state, undefined, [], 0, 2)).toBe(false);
+    expect(canSwitchGravity(state, { ...zone, safe: false }, [], 0, 2)).toBe(
+      false,
+    );
+    expect(canSwitchGravity(state, zone, [], -1, 2)).toBe(false);
+    expect(switchGravity(state, zone)).toBe(true);
+    expect(state.side).toBe(-1);
+    expect(state.gravityCooldown).toBeGreaterThan(1);
+    expect(state.gravityBonus).toBeGreaterThan(0);
+    expect(switchGravity(state, zone)).toBe(false);
+  });
+  it('rejects a gravity gate with an unsafe destination lane', () => {
+    const state = createMotionState();
+    const zone = {
+      start: -1,
+      end: 8,
+      upperLanes: [0],
+      safe: true,
+      route: 'upper' as const,
+    };
+    const hazard = {
+      kind: 'hazard' as const,
+      lane: 0,
+      side: -1 as const,
+      z: 1,
+      hit: false,
+    };
+    expect(canSwitchGravity(state, zone, [hazard], 0, 2)).toBe(false);
+    expect(switchGravity(state, zone, [hazard])).toBe(false);
+    expect(state.side).toBe(1);
   });
 });

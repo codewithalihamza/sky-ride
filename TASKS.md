@@ -34,3 +34,11 @@
 - [x] Add cinematic character preview and optional local GLB loader.
 - [x] Add reproducible Blender Python character, rig, action, and GLB export script.
 - [ ] Run the Blender pipeline and inspect the exported GLB (Blender is not installed in this environment).
+
+## Endless procedural track
+
+- [x] Add seeded segment plans for straight, curves, slopes, ramps, bridges, gaps, platforms, gravity gates, alternative paths, boosts, and coin trails.
+- [x] Add entry and exit transforms, lanes, collision surfaces, spawn points, gravity modes, difficulty, and reaction distance metadata.
+- [x] Guarantee safe lanes, generate ahead, and recycle a fixed number of segment roots.
+- [x] Add visible gap sections, moving platforms, boosts, narrow bridge details, and gravity gates.
+- [x] Test deterministic generation, connectivity, route safety, difficulty, reaction distance, and bounded pool behavior.

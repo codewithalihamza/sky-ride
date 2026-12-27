@@ -1,38 +1,252 @@
+import {
+  LANE_SPACING,
+  MAX_SPEED,
+  SEGMENT_LENGTH,
+  START_SPEED,
+} from '../config/game';
 import type { GravityZone, Side, TrackItem } from '../types/game';
+
+export type SegmentTemplate =
+  | 'straight'
+  | 'curve-left'
+  | 'curve-right'
+  | 'uphill'
+  | 'downhill'
+  | 'cinematic-ramp'
+  | 'narrow-bridge'
+  | 'broken-bridge'
+  | 'moving-platform'
+  | 'gravity-switch'
+  | 'alternative-route'
+  | 'speed-boost'
+  | 'coin-path';
+export interface Transform {
+  x: number;
+  y: number;
+  z: number;
+  yaw: number;
+}
+export interface SpawnPoint {
+  lane: number;
+  side: Side;
+  z: number;
+  kind: 'coin' | 'hazard' | 'decoration' | 'boost' | 'platform';
+}
 export interface SegmentPlan {
   index: number;
+  seed: number;
+  template: SegmentTemplate;
+  entry: Transform;
+  exit: Transform;
+  lanes: { index: number; offset: number; width: number }[];
+  collisionSurfaces: { lane: number; side: Side; from: number; to: number }[];
+  obstacleSpawnPoints: SpawnPoint[];
+  collectibleSpawnPoints: SpawnPoint[];
+  decorationPoints: SpawnPoint[];
+  supportedGravity: Side[];
+  difficulty: number;
+  minimumReactionDistance: number;
+  safeLanes: number[];
   items: TrackItem[];
   arch: boolean;
   gravityZone?: GravityZone;
 }
+
+const TEMPLATES: SegmentTemplate[] = [
+  'straight',
+  'straight',
+  'curve-left',
+  'curve-right',
+  'uphill',
+  'downhill',
+  'cinematic-ramp',
+  'narrow-bridge',
+  'broken-bridge',
+  'moving-platform',
+  'gravity-switch',
+  'alternative-route',
+  'speed-boost',
+  'coin-path',
+];
+const reactionSeconds = 0.48 + 0.19 + 0.58 + 1.25;
+
+export function seededRandom(seed: number): () => number {
+  let state = seed >>> 0 || 0x9e3779b9;
+  return () => {
+    state = (state + 0x6d2b79f5) >>> 0;
+    let t = state;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+export class TrackGenerator {
+  private random: () => number;
+  private priorTemplate: SegmentTemplate | undefined;
+  private priorPriorTemplate: SegmentTemplate | undefined;
+  private nextIndex = 0;
+  private progression = 0;
+  private cursor: Transform = { x: 0, y: 0, z: 0, yaw: 0 };
+  constructor(seed = 0x51a7e) {
+    this.random = seededRandom(seed);
+  }
+  setProgression(value: number): void {
+    this.progression = Math.max(0, Math.min(1, value));
+  }
+  generate(): SegmentPlan {
+    const index = this.nextIndex++;
+    const difficulty = Math.min(1, index / 85 + this.progression * 0.18);
+    let available = TEMPLATES.filter(
+      (template) =>
+        template !== this.priorTemplate && template !== this.priorPriorTemplate,
+    );
+    if (index < 3) available = ['straight', 'coin-path', 'straight'];
+    let template =
+      available[Math.floor(this.random() * available.length)] ?? 'straight';
+    if (index % 7 === 4) template = 'gravity-switch';
+    const plan = createSegmentPlan(
+      index,
+      this.random,
+      template,
+      difficulty,
+      this.cursor,
+    );
+    this.cursor = plan.exit;
+    this.priorPriorTemplate = this.priorTemplate;
+    this.priorTemplate = template;
+    return plan;
+  }
+}
+
 export function createSegmentPlan(
   index: number,
-  random: () => number = Math.random,
+  random: () => number = seededRandom(index + 1),
+  template?: SegmentTemplate,
+  difficulty = Math.max(0, Math.min(1, index / 85)),
+  entry: Transform = { x: 0, y: 0, z: index * SEGMENT_LENGTH, yaw: 0 },
 ): SegmentPlan {
+  const selected =
+    template ?? TEMPLATES[Math.floor(random() * TEMPLATES.length)];
   const items: TrackItem[] = [];
-  const gravityZone: GravityZone | undefined = index >= 0 && index % 4 === 1
-    ? { start: -4.2, end: 4.2, upperLanes: [-1, 0, 1], safe: true, route: index % 8 === 1 ? 'upper' : 'lower' }
-    : undefined;
-  if (gravityZone) {
-    const lane = index % 3 - 1;
-    for (let i = 0; i < 3; i++) items.push({ kind: 'coin', lane, side: gravityZone.route === 'upper' ? -1 : 1, z: -3.2 + i * 2.2, hit: false });
+  const obstacles: SpawnPoint[] = [];
+  const collectibles: SpawnPoint[] = [];
+  const decorations: SpawnPoint[] = [];
+  const lanes = [-1, 0, 1].map((lane) => ({
+    index: lane,
+    offset: lane * LANE_SPACING,
+    width: selected === 'narrow-bridge' ? 1.4 : 2.15,
+  }));
+  const speed = START_SPEED + (MAX_SPEED - START_SPEED) * difficulty;
+  const minReact = speed * reactionSeconds;
+  const dangerCount = random() < difficulty * 0.72 ? 1 : 0;
+  const hazardLane = dangerCount ? Math.floor(random() * 3) - 1 : 99;
+  if (
+    dangerCount &&
+    selected !== 'broken-bridge' &&
+    selected !== 'moving-platform'
+  ) {
+    const item = {
+      kind: 'hazard' as const,
+      lane: hazardLane,
+      side: 1 as Side,
+      z: 1,
+      hit: false,
+    };
+    items.push(item);
+    obstacles.push({ lane: hazardLane, side: 1, z: 1, kind: 'hazard' });
   }
-  if (index > 1) {
-    const lane = Math.floor(random() * 3) - 1;
-    const side: Side = random() < 0.5 ? 1 : -1;
-    items.push({ kind: 'coin', lane, side, z: -3, hit: false });
-    if (random() > 0.38)
-      items.push({ kind: 'coin', lane, side, z: -5, hit: false });
-    if (index > 3 && random() > 0.32) {
-      const hazardLane = ((lane + 1 + Math.floor(random() * 2)) % 3) - 1;
-      items.push({
-        kind: 'hazard',
-        lane: hazardLane,
-        side: random() < 0.35 ? (-side as Side) : side,
-        z: 2,
-        hit: false,
-      });
+  const safeLanes = [-1, 0, 1].filter(
+    (lane) =>
+      !items.some(
+        (item) =>
+          item.kind === 'hazard' && item.lane === lane && item.side === 1,
+      ),
+  );
+  const gravityZone: GravityZone | undefined =
+    selected === 'gravity-switch'
+      ? {
+          start: -4.4,
+          end: 4.4,
+          upperLanes: safeLanes,
+          safe: safeLanes.length > 0,
+          route: index % 2 ? 'upper' : 'lower',
+        }
+      : undefined;
+  if (
+    selected === 'coin-path' ||
+    selected === 'alternative-route' ||
+    gravityZone ||
+    random() > 0.52
+  ) {
+    const lane = safeLanes[Math.floor(random() * safeLanes.length)] ?? 0;
+    const side: Side = gravityZone?.route === 'upper' ? -1 : 1;
+    for (let i = 0; i < 3; i++) {
+      const z = -3.4 + i * 2.45;
+      items.push({ kind: 'coin', lane, side, z, hit: false });
+      collectibles.push({ lane, side, z, kind: 'coin' });
     }
   }
-  return { index, items, arch: index % 4 === 0 && index > 0, gravityZone };
+  const boost = selected === 'speed-boost';
+  if (boost) decorations.push({ lane: 0, side: 1, z: 0, kind: 'boost' });
+  if (selected === 'moving-platform')
+    decorations.push({ lane: 0, side: 1, z: 0, kind: 'platform' });
+  for (let lane = -1; lane <= 1; lane++)
+    decorations.push({
+      lane,
+      side: 1,
+      z: -5 + random() * 2.5,
+      kind: 'decoration',
+    });
+  const curve =
+    selected === 'curve-left' ? -0.75 : selected === 'curve-right' ? 0.75 : 0;
+  const rise =
+    selected === 'uphill' || selected === 'cinematic-ramp'
+      ? 1.2
+      : selected === 'downhill'
+        ? -0.8
+        : 0;
+  const supportedGravity: Side[] =
+    selected === 'gravity-switch' || selected === 'alternative-route'
+      ? [1, -1]
+      : [1];
+  const collisionSurfaces = supportedGravity.flatMap((side) =>
+    [-1, 0, 1].map((lane) => ({ lane, side, from: 0, to: SEGMENT_LENGTH })),
+  );
+  const arch = selected === 'gravity-switch' || selected === 'cinematic-ramp';
+  if (selected === 'broken-bridge') {
+    items.push({ kind: 'hazard', lane: 0, side: 1, z: 0, hit: false });
+    obstacles.push({ lane: 0, side: 1, z: 0, kind: 'hazard' });
+  }
+  const finalSafe = [-1, 0, 1].filter(
+    (lane) =>
+      !items.some(
+        (item) =>
+          item.kind === 'hazard' && item.lane === lane && item.side === 1,
+      ),
+  );
+  return {
+    index,
+    seed: index,
+    template: selected,
+    entry: { ...entry },
+    exit: {
+      x: entry.x + curve * 1.2,
+      y: entry.y + rise,
+      z: entry.z + SEGMENT_LENGTH,
+      yaw: entry.yaw + curve * 0.05,
+    },
+    lanes,
+    collisionSurfaces,
+    obstacleSpawnPoints: obstacles,
+    collectibleSpawnPoints: collectibles,
+    decorationPoints: decorations,
+    supportedGravity,
+    difficulty,
+    minimumReactionDistance: minReact,
+    safeLanes: finalSafe.length ? finalSafe : [-1, 1],
+    items,
+    arch,
+    gravityZone,
+  };
 }
