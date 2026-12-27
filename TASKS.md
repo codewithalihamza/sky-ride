@@ -26,6 +26,15 @@
 - [x] Capture and inspect phone and desktop WebGL previews in `docs/screenshots/`.
 - [ ] Measure frame rate and adjust quality on a midrange Android device.
 
+## Additional environments
+
+- [x] Keep Cloud Kingdom as the free default and add Neon City, Sunset Valley and Frozen Heights with independent lighting, fog, scenery, particles, track palettes and ambient mix settings.
+- [x] Reuse the seeded procedural track and gameplay item systems with per-environment track materials.
+- [x] Preview, unlock and equip worlds through offline coin progression; migrate selected-world saves through all four environment IDs.
+- [x] Build only the selected environment scenery, dispose its scene objects when switching, and retain the capped track pool.
+- [x] Verify each environment switch and equipment flow in serial mobile browser tests.
+- [ ] Profile frame rate, audio mix and graphics quality on a midrange Android device.
+
 ## Playable character
 
 - [x] Replace the simple rider with original detailed Three.js character and aerodynamic hoverboard geometry.
@@ -56,7 +65,7 @@
 
 - [x] Add animated branded splash and a portrait main menu with a live Zephyr / Cloud Kingdom scene and coin / crystal balances.
 - [x] Add rotatable Three.js rider and hoverboard previews using the existing renderer; include three Zephyr suit finishes and preview locked boards before spending earned coins.
-- [x] Add Cloud Kingdom environment selection with daylight, sunset and twilight shader / lighting treatments.
+- [x] Add selectable Cloud Kingdom, Neon City, Sunset Valley and Frozen Heights environments with live scene previews.
 - [x] Add compact score, distance, coins, power-up, gravity status and touch-control HUD.
 - [x] Add pause, settings, resume, restart, end-run and home navigation, final results and new-record animation.
 - [x] Add persisted sound, haptics and reduced-motion settings; bundle the licensed Oxanium font locally.
@@ -69,7 +78,7 @@
 - [x] Inspect interface screenshots in `docs/screenshots/interface-home.png`, `interface-garage.png` and `interface-results.png`.
 - [ ] Verify native Android hardware back-button events, haptics, display cutouts and midrange-device frame rate on a physical device.
 
-Validation notes: browser WebGL tests run with `npm run test:e2e -- --workers=1`; concurrent GPU contexts produced shader validation errors on this host, while the serial suite passed. Vite still reports its large main-bundle advisory (approximately 769 kB uncompressed). The game remains fully offline; daily challenges use the device's local calendar. Rider choices are Zephyr suit finishes, and environment choices are Cloud Kingdom atmosphere variants.
+Validation notes: browser WebGL tests run with `npm run test:e2e -- --workers=1`; concurrent GPU contexts produced shader validation errors on this host, while the serial suite passed. Vite still reports its large main-bundle advisory (approximately 787 kB uncompressed). The game remains fully offline; daily challenges use the device's local calendar. Rider choices are Zephyr suit finishes, and environment choices are four distinct local worlds.
 
 ## Audio and effects polish
 

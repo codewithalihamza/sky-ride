@@ -168,7 +168,7 @@ function migrate(raw: unknown): SaveData {
         .filter((id, index, array) => array.indexOf(id) === index),
       selectedCharacter: num(d.selectedCharacter),
       selectedHoverboard: num(d.selectedHoverboard),
-      selectedEnvironment: num(d.selectedEnvironment),
+      selectedEnvironment: Math.min(3, num(d.selectedEnvironment)),
       achievements: Object.fromEntries(
         Object.entries(ach)
           .filter(([, v]) => v && typeof v === 'object')
@@ -236,7 +236,7 @@ function migrate(raw: unknown): SaveData {
   base.longestDistance = num(profile.longestDistance);
   base.gamesPlayed = num(profile.runs);
   base.selectedCharacter = num(profile.character);
-  base.selectedEnvironment = num(profile.environment);
+  base.selectedEnvironment = Math.min(3, num(profile.environment));
   base.selectedHoverboard = num(progress.board);
   base.unlockedHoverboards = ids(progress.unlocked, 16).concat(0);
   base.unlockedCharacters = ids(profile.unlockedCharacters, 16).concat(0);

@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+﻿import { expect, test } from '@playwright/test';
 
 test('renders the cinematic Cloud Kingdom on phone and desktop', async ({
   browser,
@@ -19,4 +19,44 @@ test('renders the cinematic Cloud Kingdom on phone and desktop', async ({
     expect(errors).toEqual([]);
     await page.close();
   }
+});
+
+test('previews and equips all four distinct worlds', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  await page.addInitScript(() => {
+    localStorage.clear();
+    localStorage.setItem(
+      'CapacitorStorage.sky-ride-profile-v1',
+      JSON.stringify({
+        coins: 1000,
+        unlockedEnvironments: [0, 1, 2, 3],
+      }),
+    );
+  });
+  await page.goto('/');
+  await page.getByRole('button', { name: /Cloud Kingdom/ }).click();
+  await expect(
+    page.getByRole('heading', { name: 'CHOOSE YOUR WORLD' }),
+  ).toBeVisible();
+  for (const name of [
+    'Cloud Kingdom',
+    'Neon City',
+    'Sunset Valley',
+    'Frozen Heights',
+  ]) {
+    await page.getByRole('button', { name: new RegExp(name) }).click();
+    await expect(
+      page.getByRole('button', { name: new RegExp(name) }),
+    ).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.locator('canvas')).toHaveCount(1);
+    if (name !== 'Cloud Kingdom') {
+      await page.getByRole('button', { name: 'EQUIP SELECTED' }).click();
+      await expect(page.locator('#equip-item')).toHaveText('EQUIPPED');
+    }
+  }
+  await page.getByRole('button', { name: '‹ Back' }).click();
+  await page.getByRole('button', { name: /START RIDE/ }).click();
+  await expect(page.locator('#score')).toBeVisible();
+  expect(errors).toEqual([]);
 });

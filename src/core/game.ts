@@ -15,6 +15,7 @@ import {
 import {
   configureFeedback,
   configureMusic,
+  configureAmbient,
   startAudio,
   pauseAudio,
   resumeAudio,
@@ -50,6 +51,7 @@ import type {
   Snapshot,
 } from '../types/game';
 import { Screen } from '../ui/screen';
+import { environmentConfig } from '../environments/config';
 import type { RiderAnimation } from '../animations/motion';
 
 export class Game {
@@ -112,6 +114,7 @@ export class Game {
       const p = this.screen.profile;
       configureFeedback(p.sound, p.haptics);
       configureMusic(p.music);
+      configureAmbient(environmentConfig(p.environment));
       this.screen.saveData = this.save;
       this.screen.coinBalance = this.save.coins;
       this.screen.crystalBalance = this.save.crystals;
@@ -129,17 +132,25 @@ export class Game {
       this.screen.root.classList.toggle('reduce-motion', p.reducedMotion);
     };
     this.screen.onChange();
-    this.screen.onPage = (page) => {
-      this.world.previewMode = page === 'boards' ? 'board' : 'rider';
-      if (page === 'tutorial') this.world.reset();
-    };
     this.screen.onPreviewBoard = (index) =>
       this.world.setBoard(BOARD_COLORS[index]);
+    this.screen.onPreviewEnvironment = (index) =>
+      this.world.configure(
+        this.screen.profile.character,
+        index,
+        this.screen.profile.reducedMotion,
+      );
     this.screen.onRotate = (amount) => {
       this.world.previewRotation += amount;
     };
     this.screen.onPage = (page) => {
       this.world.previewMode = page === 'boards' ? 'board' : 'rider';
+      if (page !== 'environments')
+        this.world.configure(
+          this.screen.profile.character,
+          this.screen.profile.environment,
+          this.screen.profile.reducedMotion,
+        );
       if (page === 'tutorial') this.world.reset();
     };
     this.screen.onClaim = (id) => {

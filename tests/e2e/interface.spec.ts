@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test';
+﻿import { test, expect } from '@playwright/test';
 test('all menu screens, previews, settings persistence and tutorial', async ({
   page,
 }) => {
@@ -21,7 +21,7 @@ test('all menu screens, previews, settings persistence and tutorial', async ({
   for (const [button, heading] of [
     ['Garage', 'HOVERBOARD GARAGE'],
     ['Riders', 'CHOOSE YOUR RIDER'],
-    ['Cloud Kingdom', 'CLOUD KINGDOM'],
+    ['Cloud Kingdom', 'CHOOSE YOUR WORLD'],
     ['Daily challenges', 'DAILY FLIGHTS'],
     ['Achievements', 'ACHIEVEMENTS'],
     ['Statistics', 'FLIGHT LOG'],
@@ -37,15 +37,16 @@ test('all menu screens, previews, settings persistence and tutorial', async ({
       ).toBeDisabled();
     }
     if (button === 'Riders') {
-      await page.getByRole('button', { name: /Zephyr · Solar/ }).click();
-      await expect(
-        page.getByRole('button', { name: /Zephyr · Solar/ }),
-      ).toHaveAttribute('aria-pressed', 'true');
+      await page.locator('[data-choice="1"]').click();
+      await expect(page.locator('[data-choice="1"]')).toHaveAttribute(
+        'aria-pressed',
+        'true',
+      );
       await page.screenshot({ path: 'docs/screenshots/interface-garage.png' });
     }
     if (button === 'Cloud Kingdom')
-      await page.getByRole('button', { name: /Twilight/ }).click();
-    await page.getByRole('button', { name: '‹ Back' }).click();
+      await page.getByRole('button', { name: /Frozen Heights/ }).click();
+    await page.getByRole('button', { name: /Back/ }).click();
   }
   await page.getByRole('button', { name: /Settings/ }).click();
   await page.getByRole('switch', { name: /Sound effects/ }).click();
@@ -95,8 +96,12 @@ test('all menu screens, previews, settings persistence and tutorial', async ({
   await page.getByRole('button', { name: 'Home', exact: true }).click();
   await expect(page.getByRole('button', { name: /start ride/i })).toBeVisible();
   await page.getByRole('button', { name: /Achievements/ }).click();
-  await expect(page.getByRole('heading', { name: 'ACHIEVEMENTS' })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'LOCKED', exact: true }).first()).toBeDisabled();
+  await expect(
+    page.getByRole('heading', { name: 'ACHIEVEMENTS' }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole('button', { name: 'LOCKED', exact: true }).first(),
+  ).toBeDisabled();
   expect(errors).toEqual([]);
 });
 test('compact portrait keeps navigation reachable', async ({ page }) => {
@@ -130,7 +135,9 @@ test('garage unlocks persist and previewing does not spend coins', async ({
   await page.getByRole('button', { name: /Garage/ }).click();
   await page.getByRole('button', { name: /Sunset Flash/ }).click();
   await expect(page.getByText(/Coin balance: 40/)).toBeVisible();
-  await expect(page.getByRole('button', { name: 'UNLOCK FOR 30 COINS' })).toBeEnabled();
+  await expect(
+    page.getByRole('button', { name: 'UNLOCK FOR 30 COINS' }),
+  ).toBeEnabled();
   await page.getByRole('button', { name: 'UNLOCK FOR 30 COINS' }).click();
   await expect(page.locator('#equip-item')).toHaveText('EQUIPPED');
   await expect(page.getByText(/Coin balance: 10/)).toBeVisible();

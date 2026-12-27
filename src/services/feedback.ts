@@ -1,6 +1,7 @@
 import { Howl } from 'howler';
 import ambientUrl from '../assets/sky-ride-ambient.wav';
 import fxUrl from '../assets/sky-ride-fx.wav';
+import type { EnvironmentConfig } from '../environments/config';
 import { Haptics, ImpactStyle } from '@capacitor/haptics';
 const music = new Howl({
   src: [ambientUrl],
@@ -33,6 +34,7 @@ let soundEnabled = true,
   hapticsEnabled = true,
   started = false,
   enginePlaying = false;
+let ambientVolume = 0.23;
 const play = (id: string): void => {
   if (soundEnabled)
     effects.play(
@@ -56,7 +58,7 @@ export function configureMusic(enabled: boolean): void {
   musicEnabled = enabled;
   if (enabled && started) {
     music.play();
-    music.fade(0, 0.23, 650);
+    music.fade(0, ambientVolume, 650);
   } else {
     music.fade(music.volume(), 0, 300);
     window.setTimeout(() => {
@@ -64,12 +66,17 @@ export function configureMusic(enabled: boolean): void {
     }, 330);
   }
 }
+export function configureAmbient(config: EnvironmentConfig): void {
+  ambientVolume = config.ambientAudio.volume;
+  music.rate(config.ambientAudio.rate);
+  if (music.playing()) music.fade(music.volume(), ambientVolume, 350);
+}
 export function startAudio(): void {
   started = true;
   if (musicEnabled && !music.playing()) {
     music.volume(0);
     music.play();
-    music.fade(0, 0.23, 850);
+    music.fade(0, ambientVolume, 850);
   }
 }
 export function resumeAudio(): void {

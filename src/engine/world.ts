@@ -16,6 +16,7 @@ import type { MotionState } from '../gameplay/rules';
 import type { GravityZone } from '../types/game';
 import { TrackGenerator } from '../procedural/generator';
 import { ObjectPool } from '../procedural/pool';
+import { environmentConfig } from '../environments/config';
 
 export class World {
   readonly renderer: THREE.WebGLRenderer;
@@ -34,7 +35,8 @@ export class World {
     color: number,
     dt: number,
   ) => void;
-  private readonly sky: SkyEnvironment;
+  private sky: SkyEnvironment;
+  private environment = 0;
   previewMode: 'rider' | 'board' = 'rider';
   shieldActive = false;
   private effectsEnabled = true;
@@ -132,7 +134,17 @@ export class World {
     this.reducedMotion =
       reduced || window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     this.effectsEnabled = !this.reducedMotion;
-    this.sky.setMotion(this.effectsEnabled);
+    const selectedEnvironment = Math.max(
+      0,
+      Math.min(3, Math.floor(environment)),
+    );
+    if (selectedEnvironment !== this.environment) {
+      this.sky.dispose();
+      this.environment = selectedEnvironment;
+      this.sky = createSky(this.scene, selectedEnvironment);
+      this.sky.setMotion(this.effectsEnabled);
+      this.reset();
+    } else this.sky.setMotion(this.effectsEnabled);
     this.rider.traverse((object) => {
       if (
         object instanceof THREE.Mesh &&
@@ -141,24 +153,6 @@ export class World {
       )
         object.material.color.setHex(
           [0x151d2e, 0xc75116, 0x632ab1][character] ?? 0x151d2e,
-        );
-    });
-    this.scene.traverse((object) => {
-      if (object instanceof THREE.DirectionalLight && object.castShadow)
-        object.color.setHex(
-          [0xffdfa8, 0xff8b50, 0x9f91ff][environment] ?? 0xffdfa8,
-        );
-      if (
-        object instanceof THREE.Mesh &&
-        object.material instanceof THREE.ShaderMaterial &&
-        object.material.uniforms.skyTint
-      )
-        object.material.uniforms.skyTint.value.set(
-          ...([
-            [1, 1, 1],
-            [1.2, 0.72, 0.65],
-            [0.65, 0.55, 1.1],
-          ][environment] ?? [1, 1, 1]),
         );
     });
   }
@@ -257,6 +251,7 @@ export class World {
     const segment = createTrackSegment(
       plan,
       this.segmentPool.acquire(() => new THREE.Group()),
+      environmentConfig(this.environment).track,
     );
     if (previous)
       segment.group.position.z = previous.group.position.z - SEGMENT_LENGTH;
@@ -267,7 +262,12 @@ export class World {
     this.scene.remove(segment.group);
     segment.group.position.set(0, 0, 0);
     segment.group.traverse((object) => {
-      if (object instanceof THREE.Mesh) object.geometry.dispose();
+      if (object instanceof THREE.Mesh) {
+        object.geometry.dispose();
+        if (Array.isArray(object.material))
+          object.material.forEach((material) => material.dispose());
+        else object.material.dispose();
+      }
     });
     segment.group.clear();
     this.segmentPool.release(segment.group);

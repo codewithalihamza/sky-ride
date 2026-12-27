@@ -4,6 +4,7 @@ import { createSegmentPlan, type SegmentPlan } from './generator';
 import { segmentDistance, trackCenterAt, trackHeightAt } from './path';
 import { glow, mat, mesh } from '../rendering/materials';
 import type { GravityZone, TrackItem } from '../types/game';
+import type { EnvironmentConfig } from '../environments/config';
 
 export interface Segment {
   group: THREE.Group;
@@ -11,28 +12,8 @@ export interface Segment {
   gravityZone?: GravityZone;
 }
 
-const laneSurface = [
-  mat(0x29c5c6, 0.38, 0.08),
-  mat(0xffae4d, 0.49),
-  mat(0x29c5c6, 0.38, 0.08),
-];
-const white = new THREE.MeshStandardMaterial({
-  color: 0xf6faff,
-  roughness: 0.38,
-  emissive: 0x508c98,
-  emissiveIntensity: 0.14,
-});
-const deck = mat(0x896850);
-const borderMaterials = [mat(0xb4764e), mat(0xc88d59), mat(0xa36946)];
-const metal = mat(0x35606b, 0.3, 0.55);
-const energy = new THREE.MeshBasicMaterial({ color: 0x54f9f0 });
 const gold = mat(0xffd768, 0.2, 0.65);
 const purple = mat(0xff648d, 0.28, 0.2);
-const zoneMaterial = new THREE.MeshBasicMaterial({
-  color: 0x79fff2,
-  transparent: true,
-  opacity: 0.8,
-});
 
 function ribbon(
   index: number,
@@ -71,14 +52,50 @@ function ribbon(
 export function createTrackSegment(
   index: number | SegmentPlan,
   reusable?: THREE.Group,
+  appearance?: EnvironmentConfig['track'],
 ): Segment {
   const plan = typeof index === 'number' ? createSegmentPlan(index) : index;
   const segmentIndex = plan.index;
+  const palette = appearance ?? {
+    edge: 0x29c5c6,
+    center: 0xffae4d,
+    deck: 0x896850,
+    glow: 0x54f9f0,
+  };
+  const laneSurface = [
+    mat(palette.edge, 0.38, 0.08),
+    mat(palette.center, 0.49),
+    mat(palette.edge, 0.38, 0.08),
+  ];
+  const white = new THREE.MeshStandardMaterial({
+    color: 0xf6faff,
+    roughness: 0.38,
+    emissive: palette.glow,
+    emissiveIntensity: 0.14,
+  });
+  const deck = mat(palette.deck);
+  const borderMaterials = [
+    mat(palette.deck),
+    mat(palette.center),
+    mat(palette.deck),
+  ];
+  const metal = mat(palette.deck, 0.3, 0.55);
+  const energy = new THREE.MeshBasicMaterial({ color: palette.glow });
+  const zoneMaterial = new THREE.MeshBasicMaterial({
+    color: palette.glow,
+    transparent: true,
+    opacity: 0.8,
+  });
   const group = reusable ?? new THREE.Group();
   for (const child of [...group.children]) {
     group.remove(child);
     child.traverse((object) => {
-      if (object instanceof THREE.Mesh) object.geometry.dispose();
+      if (object instanceof THREE.Mesh) {
+        object.geometry.dispose();
+        if (Array.isArray(object.material))
+          object.material.forEach((material) => material.dispose());
+        else object.material.dispose();
+      }
     });
   }
   group.position.z = -segmentIndex * SEGMENT_LENGTH;
@@ -300,28 +317,69 @@ export function createTrackSegment(
       coin.rotation.y = Math.PI / 2;
       mesh(new THREE.SphereGeometry(0.13, 8, 6), glow(0xffefaa), item);
     } else if (data.kind === 'crystal') {
-      const crystal = mesh(new THREE.IcosahedronGeometry(0.38, 1), glow(0x73fff3), item);
+      const crystal = mesh(
+        new THREE.IcosahedronGeometry(0.38, 1),
+        glow(0x73fff3),
+        item,
+      );
       crystal.scale.set(0.85, 1.3, 0.85);
       mesh(new THREE.OctahedronGeometry(0.58, 0), glow(0x31c9e6), item);
     } else if (data.kind === 'powerup') {
-      const colors = { magnet: 0xff6db3, shield: 0x75fff1, speed: 0xffa53b, 'double-score': 0xffe26e };
+      const colors = {
+        magnet: 0xff6db3,
+        shield: 0x75fff1,
+        speed: 0xffa53b,
+        'double-score': 0xffe26e,
+      };
       const color = colors[data.powerUp ?? 'shield'];
-      mesh(new THREE.IcosahedronGeometry(0.48, 1), new THREE.MeshBasicMaterial({ color, wireframe: true }), item);
+      mesh(
+        new THREE.IcosahedronGeometry(0.48, 1),
+        new THREE.MeshBasicMaterial({ color, wireframe: true }),
+        item,
+      );
       mesh(new THREE.SphereGeometry(0.2, 10, 8), glow(color), item);
     } else {
       const obstacle = data.obstacle ?? 'energy-barrier';
       if (obstacle === 'rotating-gate') {
-        const ring = mesh(new THREE.TorusGeometry(0.66, 0.14, 8, 18), purple, item);
+        const ring = mesh(
+          new THREE.TorusGeometry(0.66, 0.14, 8, 18),
+          purple,
+          item,
+        );
         ring.rotation.y = Math.PI / 2;
         mesh(new THREE.TorusGeometry(0.48, 0.045, 6, 16), glow(0xff9fca), item);
       } else if (obstacle === 'floating-rock') {
-        const rock = mesh(new THREE.DodecahedronGeometry(0.72, 1), mat(0x866f73, 0.9), item);
+        const rock = mesh(
+          new THREE.DodecahedronGeometry(0.72, 1),
+          mat(0x866f73, 0.9),
+          item,
+        );
         rock.scale.set(1, 0.9, 0.8);
       } else {
-        const height = obstacle === 'high-barrier' ? 1.4 : obstacle === 'low-barrier' ? 0.42 : 0.82;
+        const height =
+          obstacle === 'high-barrier'
+            ? 1.4
+            : obstacle === 'low-barrier'
+              ? 0.42
+              : 0.82;
         const color = obstacle === 'gravity-obstacle' ? 0xc879ff : 0xff648d;
-        mesh(new THREE.BoxGeometry(1.45, 0.2, 0.35), mat(color, 0.24, 0.4), item, 0, height, 0);
-        for (const x of [-0.67, 0.67]) mesh(new THREE.CylinderGeometry(0.08, 0.12, height + 0.25, 8), glow(color), item, x, height * 0.5, 0);
+        mesh(
+          new THREE.BoxGeometry(1.45, 0.2, 0.35),
+          mat(color, 0.24, 0.4),
+          item,
+          0,
+          height,
+          0,
+        );
+        for (const x of [-0.67, 0.67])
+          mesh(
+            new THREE.CylinderGeometry(0.08, 0.12, height + 0.25, 8),
+            glow(color),
+            item,
+            x,
+            height * 0.5,
+            0,
+          );
         if (obstacle === 'energy-barrier') item.userData.sway = 1;
       }
     }

@@ -71,7 +71,7 @@ export async function loadProfile(): Promise<Profile> {
     /* Offline defaults remain playable. */
   }
   p.character = Math.min(2, Math.floor(p.character));
-  p.environment = Math.min(2, Math.floor(p.environment));
+  p.environment = Math.min(3, Math.floor(p.environment));
   refreshDay(p);
   return p;
 }

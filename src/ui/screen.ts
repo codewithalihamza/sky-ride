@@ -7,6 +7,7 @@ import {
 import type { PowerUpTimers, Snapshot } from '../types/game';
 import type { Action } from '../input/gestures';
 import { freshProfile, type Profile } from '../storage/profile';
+import { ENVIRONMENTS } from '../environments/config';
 export type Page =
   | 'home'
   | 'characters'
@@ -18,11 +19,7 @@ export type Page =
   | 'statistics'
   | 'tutorial';
 const characters = ['Zephyr', 'Zephyr · Solar', 'Zephyr · Violet'];
-const environments = [
-  'Cloud Kingdom',
-  'Cloud Kingdom · Sunset',
-  'Cloud Kingdom · Twilight',
-];
+const environments = ENVIRONMENTS.map((environment) => environment.name);
 const button = (id: string, label: string, primary = false): string =>
   `<button id="${id}" class="${primary ? 'primary' : 'secondary'}">${label}</button>`;
 export class Screen {
@@ -40,6 +37,7 @@ export class Screen {
   private previewItem = 0;
   private powerupMarkup = '';
   onPreviewBoard: (index: number) => void = () => undefined;
+  onPreviewEnvironment: (index: number) => void = () => undefined;
   onNavigate: () => void = () => undefined;
   onStart = (): void => undefined;
   onResume = (): void => undefined;
@@ -94,12 +92,14 @@ export class Screen {
           this.snapshot?.progress.board ??
           0)
         : (this.snapshot?.progress.board ?? 0);
-    this.previewItem = page === 'environments'
-      ? (this.saveData?.selectedEnvironment ?? 0)
-      : page === 'characters'
-        ? (this.saveData?.selectedCharacter ?? 0)
-        : this.previewBoard;
+    this.previewItem =
+      page === 'environments'
+        ? (this.saveData?.selectedEnvironment ?? 0)
+        : page === 'characters'
+          ? (this.saveData?.selectedCharacter ?? 0)
+          : this.previewBoard;
     this.onPreviewBoard(this.previewBoard);
+    if (page === 'environments') this.onPreviewEnvironment(this.previewItem);
     this.onPage(page);
     this.refresh();
     if (
@@ -206,7 +206,7 @@ export class Screen {
       const items = board
         ? BOARD_NAMES
         : environment
-          ? ['Cloud Kingdom', 'Sunset Kingdom', 'Twilight Kingdom']
+          ? environments
           : characters;
       const costs = board
         ? BOARD_COSTS
@@ -223,7 +223,7 @@ export class Screen {
         : environment
           ? (this.saveData?.selectedEnvironment ?? 0)
           : (this.saveData?.selectedCharacter ?? 0);
-      this.panel.innerHTML = `${header(board ? 'HOVERBOARD GARAGE' : environment ? 'CLOUD KINGDOM' : 'CHOOSE YOUR RIDER')}<div class="preview-stage" role="region" aria-label="Rotatable 3D preview" tabindex="0"><span>DRAG TO ROTATE · ← →</span></div><div class="selection-bottom"><div class="rotation">${button('rotate-left', '↶ Rotate left')}${button('rotate-right', 'Rotate right ↷')}</div><p class="eyebrow">${board ? 'SCULPTED FOR THE SKY' : 'ZEPHYR COLLECTION · SAME SKILL, NEW STYLE'}</p><div class="choices">${(board
+      this.panel.innerHTML = `${header(board ? 'HOVERBOARD GARAGE' : environment ? 'CHOOSE YOUR WORLD' : 'CHOOSE YOUR RIDER')}<div class="preview-stage" role="region" aria-label="Rotatable 3D preview" tabindex="0"><span>DRAG TO ROTATE · ← →</span></div><div class="selection-bottom"><div class="rotation">${button('rotate-left', '↶ Rotate left')}${button('rotate-right', 'Rotate right ↷')}</div><p class="eyebrow">${board ? 'SCULPTED FOR THE SKY' : 'ZEPHYR COLLECTION · SAME SKILL, NEW STYLE'}</p><div class="choices">${(board
         ? items
         : items
       )
@@ -243,7 +243,7 @@ export class Screen {
             if (board) {
               this.previewBoard = i;
               this.onPreviewBoard(i);
-            }
+            } else if (environment) this.onPreviewEnvironment(i);
             this.refresh();
           }),
       );
@@ -254,7 +254,8 @@ export class Screen {
         const index = this.previewItem;
         const selected = equippedId === index;
         const owned = ownedIds.includes(index);
-        equip.disabled = selected || (!owned && this.coinBalance < costs[index]);
+        equip.disabled =
+          selected || (!owned && this.coinBalance < costs[index]);
         equip.textContent = selected
           ? 'EQUIPPED'
           : owned
