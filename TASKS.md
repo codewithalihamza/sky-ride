@@ -126,3 +126,14 @@ Browser-only performance evidence (Playwright Chromium on the development host, 
 - [ ] Physical-device QA remains outstanding: Android touch/haptics/back button, native Preferences persistence, display cutouts, sustained performance/thermal behavior, and lifecycle recovery.
 
 QA notes: browser performance test sampled 49 frames over its 45-second mobile viewport session, averaging 59.96 FPS with 58 FPS minimum and 17.2 ms maximum frame time; geometry drift was 29 and reported heap drift was +1 MB. This is desktop Chromium emulation, not device evidence. Build succeeds with Vite's >500 kB chunk advisory (main JS 801.8 kB minified); WAV bundles are 1.92 MB and 6.14 MB. Automated checks do not prove absence of every gameplay softlock/fall-through case or native-device memory leak; no physical Android device was available in this review.
+
+## Native Android release preparation
+
+- [x] Configure app identity, portrait lock, version 1.0.0 / code 1, API 36 target, API 37 compile SDK, immersive system bars, native launch theme, adaptive launcher icon, and hardware-accelerated WebView.
+- [x] Route Android saves through Capacitor Preferences; keep browser development on localStorage.
+- [x] Configure environment/local ignored signing values and add Windows debug, release APK, and AAB build commands.
+- [x] Sync production assets and build/install a debug APK on the configured API 37 emulator.
+- [ ] Test final build on Android hardware for audio output, haptics, gravity switching, touch, cutouts, lifecycle recovery, and sustained performance.
+- [ ] Build signed release APK/AAB after upload-key credentials are provisioned securely.
+
+Native evidence: Google Play's current new-app target is API 36 (official policy, effective August 31, 2026). AndroidX Core 1.19.1 requires compile SDK 37, so the project compiles against API 37 and explicitly targets API 36. Final debug build succeeded at android/app/build/outputs/apk/debug/app-debug.apk and reports versionCode 1, versionName 1.0.0, minSdk 26, targetSdk 36. Emulator package permissions list only VIBRATE. The app rendered a WebGL canvas and menu; native Preferences get/set calls were observed, browser localStorage remained empty, touch-control DOM was present, pause/resume worked, and loaded resource origins were only https://localhost. No physical device or signing credentials were available. The emulator showed a System UI edge-swipe input ANR during first boot; Android last-ANR diagnostics named the System UI gesture monitor, not the Sky Ride process.

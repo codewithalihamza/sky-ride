@@ -1,3 +1,4 @@
+import { Capacitor } from '@capacitor/core';
 import { Preferences } from '@capacitor/preferences';
 import type { GraphicsQuality } from '../config/graphics';
 export interface Settings {
@@ -90,6 +91,16 @@ export function createStore(
     ? undefined
     : localStorage,
 ): Store {
+  if (Capacitor.isNativePlatform())
+    return {
+      get: async (k) => (await Preferences.get({ key: k })).value,
+      set: async (k, v) => {
+        await Preferences.set({ key: k, value: v });
+      },
+      remove: async (k) => {
+        await Preferences.remove({ key: k });
+      },
+    };
   if (storage)
     return {
       get: async (k) => storage.getItem(k),
@@ -104,13 +115,9 @@ export function createStore(
     };
   if (typeof window !== 'undefined') return createStore(window.localStorage);
   return {
-    get: async (k) => (await Preferences.get({ key: k })).value,
-    set: async (k, v) => {
-      await Preferences.set({ key: k, value: v });
-    },
-    remove: async (k) => {
-      await Preferences.remove({ key: k });
-    },
+    get: async () => null,
+    set: async () => undefined,
+    remove: async () => undefined,
   };
 }
 const browserStore = createStore(

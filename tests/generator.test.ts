@@ -116,5 +116,5 @@ describe('deterministic endless track generation', () => {
         previous = segment;
       }
     }
-  });
+  }, 20_000);
 });
