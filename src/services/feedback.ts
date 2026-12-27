@@ -38,9 +38,12 @@ function tone(frequency: number): string {
 const coin = new Howl({ src: [tone(880)], volume: 0.22 });
 const flip = new Howl({ src: [tone(420)], volume: 0.18 });
 const crash = new Howl({ src: [tone(110)], volume: 0.36 });
-export function feedback(kind: 'coin' | 'flip' | 'crash'): void {
-  ({ coin, flip, crash })[kind].play();
+const reward = new Howl({ src: [tone(1120)], volume: 0.24 });
+const impact = new Howl({ src: [tone(240)], volume: 0.2 });
+export function feedback(kind: 'coin' | 'flip' | 'crash' | 'crystal' | 'powerup' | 'shield' | 'nearMiss'): void {
+  const sound = kind === 'coin' ? coin : kind === 'flip' ? flip : kind === 'crash' ? crash : kind === 'nearMiss' ? impact : reward;
+  sound.play();
   void Haptics.impact({
-    style: kind === 'crash' ? ImpactStyle.Heavy : ImpactStyle.Light,
+    style: kind === 'crash' ? ImpactStyle.Heavy : kind === 'powerup' || kind === 'crystal' ? ImpactStyle.Medium : ImpactStyle.Light,
   }).catch(() => undefined);
 }

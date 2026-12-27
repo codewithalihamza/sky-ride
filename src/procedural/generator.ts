@@ -4,7 +4,7 @@ import {
   SEGMENT_LENGTH,
   START_SPEED,
 } from '../config/game';
-import type { GravityZone, Side, TrackItem } from '../types/game';
+import type { GravityZone, ObstacleKind, PowerUpKind, Side, TrackItem } from '../types/game';
 
 export type SegmentTemplate =
   | 'straight'
@@ -30,7 +30,7 @@ export interface SpawnPoint {
   lane: number;
   side: Side;
   z: number;
-  kind: 'coin' | 'hazard' | 'decoration' | 'boost' | 'platform';
+  kind: 'coin' | 'hazard' | 'crystal' | 'powerup' | 'decoration' | 'boost' | 'platform';
 }
 export interface SegmentPlan {
   index: number;
@@ -140,18 +140,20 @@ export function createSegmentPlan(
   const speed = START_SPEED + (MAX_SPEED - START_SPEED) * difficulty;
   const minReact = speed * reactionSeconds;
   const dangerCount = random() < difficulty * 0.72 ? 1 : 0;
-  const hazardLane = dangerCount ? Math.floor(random() * 3) - 1 : 99;
+  const hazardLane = dangerCount ? (random() < 0.5 ? -1 : 1) : 99;
   if (
     dangerCount &&
     selected !== 'broken-bridge' &&
     selected !== 'moving-platform'
   ) {
+    const obstacleKinds: ObstacleKind[] = ['energy-barrier', 'rotating-gate', 'floating-rock', 'low-barrier', 'high-barrier', 'gravity-obstacle'];
     const item = {
       kind: 'hazard' as const,
       lane: hazardLane,
       side: 1 as Side,
       z: 1,
       hit: false,
+      obstacle: obstacleKinds[Math.floor(random() * obstacleKinds.length)],
     };
     items.push(item);
     obstacles.push({ lane: hazardLane, side: 1, z: 1, kind: 'hazard' });
@@ -186,6 +188,18 @@ export function createSegmentPlan(
       items.push({ kind: 'coin', lane, side, z, hit: false });
       collectibles.push({ lane, side, z, kind: 'coin' });
     }
+  }
+  if (random() < 0.055) {
+    const lane = safeLanes[Math.floor(random() * safeLanes.length)] ?? 0;
+    items.push({ kind: 'crystal', lane, side: 1, z: -1.8, hit: false, value: 5 });
+    collectibles.push({ lane, side: 1, z: -1.8, kind: 'crystal' });
+  }
+  const powerUps: PowerUpKind[] = ['magnet', 'shield', 'speed', 'double-score'];
+  if (random() < 0.085) {
+    const lane = safeLanes[Math.floor(random() * safeLanes.length)] ?? 0;
+    const powerUp = powerUps[Math.floor(random() * powerUps.length)];
+    items.push({ kind: 'powerup', lane, side: 1, z: -2, hit: false, powerUp });
+    collectibles.push({ lane, side: 1, z: -2, kind: 'powerup' });
   }
   const boost = selected === 'speed-boost';
   if (boost) decorations.push({ lane: 0, side: 1, z: 0, kind: 'boost' });

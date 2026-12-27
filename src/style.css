@@ -127,6 +127,9 @@ button:focus-visible {
   font-size: 22px;
   margin-top: 1px;
 }
+.powerup-hud { position: absolute; z-index: 5; top: 96px; left: 50%; transform: translateX(-50%); display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; width: min(92%, 430px); pointer-events: none; }
+.powerup-hud span { padding: 6px 9px; border: 1px solid rgba(121,255,238,.36); border-radius: 999px; color: #eafffc; background: rgba(7,33,52,.65); font-size: 9px; font-weight: 800; letter-spacing: .08em; backdrop-filter: blur(8px); }
+.powerup-hud .combo { color: #ffd36a; border-color: rgba(255,211,106,.45); }
 .side-badge {
   display: none;
   position: absolute;

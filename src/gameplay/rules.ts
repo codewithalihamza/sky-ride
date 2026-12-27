@@ -1,5 +1,5 @@
 import { BOARD_COSTS, MAX_SPEED, START_SPEED } from '../config/game';
-import type { Progress, Side, TrackItem } from '../types/game';
+import type { ObstacleKind, PowerUpKind, PowerUpTimers, Progress, Side, TrackItem } from '../types/game';
 import type { GravityZone } from '../types/game';
 import { clamp } from '../utils/math';
 
@@ -9,6 +9,23 @@ export const GRAVITY_ACCELERATION = 20;
 export const DUCK_DURATION = 0.65;
 export const GRAVITY_COOLDOWN = 1.25;
 export const GRAVITY_SCORE_BONUS = 40;
+export const POWERUP_DURATION: Record<PowerUpKind, number> = { magnet: 8, shield: 1, speed: 5, 'double-score': 7 };
+export const createPowerUpTimers = (): PowerUpTimers => ({ magnet: 0, shield: 0, speed: 0, 'double-score': 0 });
+export function collectPowerUp(timers: PowerUpTimers, kind: PowerUpKind): PowerUpTimers {
+  return { ...timers, [kind]: kind === 'shield' ? 1 : Math.max(timers[kind], POWERUP_DURATION[kind]) };
+}
+export function advancePowerUps(timers: PowerUpTimers, dt: number): PowerUpTimers {
+  return { magnet: Math.max(0, timers.magnet - dt), shield: timers.shield, speed: Math.max(0, timers.speed - dt), 'double-score': Math.max(0, timers['double-score'] - dt) };
+}
+export const magnetCollects = (itemLane: number, playerLane: number, z: number): boolean =>
+  Math.abs(itemLane - playerLane) <= 1 && Math.abs(z) <= 2.4;
+export function consumeShield(timers: PowerUpTimers): { timers: PowerUpTimers; blocked: boolean } {
+  if (timers.shield <= 0) return { timers, blocked: false };
+  return { timers: { ...timers, shield: 0 }, blocked: true };
+}
+export function scoreWithCombo(base: number, combo: number, doubleScore: boolean): number {
+  return Math.floor(base * Math.max(1, combo) * (doubleScore ? 2 : 1));
+}
 export const defaultProgress = (): Progress => ({
   best: 0,
   coins: 0,
@@ -122,12 +139,13 @@ export function switchGravity(
   state.gravityBonus += GRAVITY_SCORE_BONUS;
   return true;
 }
-export function advanceMotion(state: MotionState, dt: number): void {
+export function advanceMotion(state: MotionState, dt: number, speedMultiplier = 1): void {
   const uncappedDistance =
     (state.distance + START_SPEED * 125) * Math.exp(dt / 125) -
     START_SPEED * 125;
-  state.distance = Math.min(uncappedDistance, state.distance + MAX_SPEED * dt);
-  state.forwardSpeed = runSpeed(state.distance);
+  const capped = Math.min(uncappedDistance, state.distance + MAX_SPEED * dt);
+  state.distance += (capped - state.distance) * speedMultiplier;
+  state.forwardSpeed = runSpeed(state.distance) * speedMultiplier;
   state.lanePosition +=
     (state.lane - state.lanePosition) * (1 - Math.exp(-13 * dt));
   if (state.verticalPosition > 0 || state.verticalVelocity > 0) {
@@ -148,7 +166,10 @@ export function collidesWithObstacle(
   ducking: boolean,
   jumping: boolean,
   halfDepth = 0.55,
+  obstacle?: ObstacleKind,
 ): boolean {
   if (obstacleLane !== playerLane || Math.abs(z) > halfDepth) return false;
+  if (obstacle === 'low-barrier') return !jumping;
+  if (obstacle === 'high-barrier') return !ducking;
   return !ducking && !jumping;
 }

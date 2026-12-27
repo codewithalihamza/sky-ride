@@ -15,10 +15,15 @@ import {
   canSwitchGravity,
   FIXED_STEP,
   collidesWithObstacle,
+  advancePowerUps,
+  collectPowerUp,
+  consumeShield,
+  createPowerUpTimers,
+  scoreWithCombo,
 } from '../gameplay/rules';
 import { bindInput, type Action } from '../input/gestures';
 import { loadProgress, saveProgress } from '../storage/progress';
-import type { Progress, RunStatus, Side, Snapshot } from '../types/game';
+import type { PowerUpTimers, Progress, RunStatus, Side, Snapshot } from '../types/game';
 import { Screen } from '../ui/screen';
 import type { RiderAnimation } from '../animations/motion';
 
@@ -35,6 +40,10 @@ export class Game {
   private backgrounded = false;
   private animation: RiderAnimation = 'idle';
   private motion = createMotionState();
+  private powerups: PowerUpTimers = createPowerUpTimers();
+  private bonusScore = 0;
+  private combo = 1;
+  private comboRemaining = 0;
   private accumulator = 0;
   private readonly cinematicPreview = new URLSearchParams(
     window.location.search,
@@ -87,7 +96,7 @@ export class Game {
     return {
       status: this.status,
       distance: this.distance,
-      score: runScore(this.distance, this.runCoins) + this.motion.gravityBonus,
+      score: runScore(this.distance, this.runCoins) + this.motion.gravityBonus + this.bonusScore,
       runCoins: this.runCoins,
       lane: this.lane,
       side: this.side,
@@ -106,6 +115,10 @@ export class Game {
     this.distance = 0;
     this.runCoins = 0;
     this.motion = createMotionState();
+    this.powerups = createPowerUpTimers();
+    this.bonusScore = 0;
+    this.combo = 1;
+    this.comboRemaining = 0;
     this.accumulator = 0;
     this.screen.update(this.snapshot());
   }
@@ -160,7 +173,7 @@ export class Game {
   private end(): void {
     this.status = 'over';
     this.animation = 'collision';
-    const score = runScore(this.distance, this.runCoins);
+    const score = runScore(this.distance, this.runCoins) + this.motion.gravityBonus + this.bonusScore;
     this.progress = {
       ...this.progress,
       best: Math.max(this.progress.best, score),
@@ -178,7 +191,10 @@ export class Game {
         this.accumulator += Math.min(dt, 0.1);
         let steps = 0;
         while (this.accumulator >= FIXED_STEP && steps < 6) {
-          advanceMotion(this.motion, FIXED_STEP);
+          this.powerups = advancePowerUps(this.powerups, FIXED_STEP);
+          this.comboRemaining = Math.max(0, this.comboRemaining - FIXED_STEP);
+          if (this.comboRemaining === 0) this.combo = 1;
+          advanceMotion(this.motion, FIXED_STEP, this.powerups.speed > 0 ? 1.35 : 1);
           this.distance = this.motion.distance;
           this.lane = this.motion.lane;
           this.side = this.motion.side;
@@ -190,27 +206,39 @@ export class Game {
             this.distance,
             this.animation,
             this.motion,
-            (kind, itemLane) => {
-              if (kind === 'coin') {
-                this.runCoins++;
-                feedback('coin');
-              } else if (
-                kind === 'hazard' &&
-                collidesWithObstacle(
-                  0,
-                  itemLane,
-                  this.lane,
-                  this.motion.duckRemaining > 0,
-                  this.motion.verticalPosition > 0.15,
-                )
-              )
-                this.end();
+            this.powerups,
+            (item, nearMiss) => {
+              if (item.kind === 'coin' || item.kind === 'crystal') {
+                const value = item.kind === 'crystal' ? (item.value ?? 5) : 1;
+                this.runCoins += value;
+                this.bonusScore += scoreWithCombo(value * 25, this.combo, this.powerups['double-score'] > 0) - value * 25;
+                this.combo = Math.min(8, this.combo + 1);
+                this.comboRemaining = 2.8;
+                feedback(item.kind === 'crystal' ? 'crystal' : 'coin');
+              } else if (item.kind === 'powerup' && item.powerUp) {
+                this.powerups = collectPowerUp(this.powerups, item.powerUp);
+                feedback('powerup');
+              } else if (item.kind === 'hazard') {
+                const collision = collidesWithObstacle(0, item.lane, this.lane, this.motion.duckRemaining > 0, this.motion.verticalPosition > 0.15, 0.55, item.obstacle);
+                if (collision) {
+                  const shield = consumeShield(this.powerups);
+                  this.powerups = shield.timers;
+                  if (shield.blocked) { this.bonusScore += 100; feedback('shield'); }
+                  else this.end();
+                } else if (nearMiss) {
+                  this.bonusScore += scoreWithCombo(40, this.combo, this.powerups['double-score'] > 0);
+                  this.combo = Math.min(8, this.combo + 1);
+                  this.comboRemaining = 2.8;
+                  feedback('nearMiss');
+                }
+              }
             },
           );
           this.accumulator -= FIXED_STEP;
           steps++;
         }
         this.screen.update(this.snapshot());
+        this.screen.setPowerups(this.powerups, this.combo);
         const { zone, obstacles } = this.world.getGravityWindow(
           this.distance,
           this.lane,

@@ -1,5 +1,5 @@
 import { BOARD_COLORS, BOARD_COSTS, BOARD_NAMES } from '../config/game';
-import type { Snapshot } from '../types/game';
+import type { PowerUpTimers, Snapshot } from '../types/game';
 import type { Action } from '../input/gestures';
 
 export class Screen {
@@ -19,7 +19,7 @@ export class Screen {
   onBoard: (index: number) => void = () => undefined;
   constructor(root: HTMLElement) {
     this.root = root;
-    root.innerHTML = `<div class="game-frame"><div class="world" id="world"></div><div class="vignette"></div><div class="topbar"><div class="brand">SKY <span>RIDE</span><small>RIDE THE SKY. DEFY GRAVITY.</small></div><button class="icon-btn" id="pause" aria-label="Pause game">Ⅱ</button></div><div class="hud" id="hud"><div class="hud-pill"><small>SCORE</small><strong id="score">0</strong></div><div class="hud-pill"><small>ORBS</small><strong id="coins">✦ 0</strong></div></div><div class="side-badge" id="side">↑ SKY SIDE</div><div class="touch-actions" id="touch-actions"><button id="jump" aria-label="Jump">↑<small>JUMP</small></button><button id="duck" aria-label="Duck">↓<small>DUCK</small></button><button id="gravity" aria-label="Switch gravity">↕<small>FLIP</small></button></div><div class="bottom-hint" id="hint">SWIPE ◀ ▶ TO STEER <span>•</span> ↑ JUMP <span>•</span> ↓ DUCK</div><div class="panel" id="panel"></div></div>`;
+    root.innerHTML = `<div class="game-frame"><div class="world" id="world"></div><div class="vignette"></div><div class="topbar"><div class="brand">SKY <span>RIDE</span><small>RIDE THE SKY. DEFY GRAVITY.</small></div><button class="icon-btn" id="pause" aria-label="Pause game">Ⅱ</button></div><div class="hud" id="hud"><div class="hud-pill"><small>SCORE</small><strong id="score">0</strong></div><div class="hud-pill"><small>ORBS</small><strong id="coins">✦ 0</strong></div></div><div class="powerup-hud" id="powerups"></div><div class="side-badge" id="side">↑ SKY SIDE</div><div class="touch-actions" id="touch-actions"><button id="jump" aria-label="Jump">↑<small>JUMP</small></button><button id="duck" aria-label="Duck">↓<small>DUCK</small></button><button id="gravity" aria-label="Switch gravity">↕<small>FLIP</small></button></div><div class="bottom-hint" id="hint">SWIPE ◀ ▶ TO STEER <span>•</span> ↑ JUMP <span>•</span> ↓ DUCK</div><div class="panel" id="panel"></div></div>`;
     this.hud = root.querySelector('#hud')!;
     this.panel = root.querySelector('#panel')!;
     this.score = root.querySelector('#score')!;
@@ -63,6 +63,12 @@ export class Screen {
         : available
           ? '✦ RETURN GATE READY'
           : '↓ UNDERSIDE';
+  }
+  setPowerups(timers: PowerUpTimers, combo: number): void {
+    const labels: [keyof PowerUpTimers, string][] = [['magnet', 'MAGNET'], ['shield', 'SHIELD'], ['speed', 'BOOST'], ['double-score', '2× SCORE']];
+    const active = labels.filter(([key]) => timers[key] > 0).map(([key, name]) => `<span>${name} ${key === 'shield' ? 'READY' : `${timers[key].toFixed(1)}s`}</span>`);
+    const target = this.root.querySelector<HTMLElement>('#powerups');
+    if (target) target.innerHTML = `${active.join('')}<span class="combo">${combo > 1 ? `×${combo} COMBO` : ''}</span>`;
   }
   update(snapshot: Snapshot): void {
     this.score.textContent = snapshot.score.toLocaleString();

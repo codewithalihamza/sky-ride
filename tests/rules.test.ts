@@ -16,6 +16,12 @@ import {
   switchSide,
   unlock,
   FIXED_STEP,
+  advancePowerUps,
+  collectPowerUp,
+  consumeShield,
+  createPowerUpTimers,
+  magnetCollects,
+  scoreWithCombo,
 } from '../src/gameplay/rules';
 import { createSegmentPlan } from '../src/procedural/generator';
 
@@ -94,6 +100,29 @@ describe('run rules', () => {
     expect(collidesWithObstacle(0, 1, 1, false, true)).toBe(false);
     expect(collidesWithObstacle(0, 1, 1, true, false)).toBe(false);
     expect(collidesWithObstacle(2, 1, 1, false, false)).toBe(false);
+  });
+  it('uses jump and duck requirements for distinct obstacle profiles', () => {
+    expect(collidesWithObstacle(0, 0, 0, false, false, 0.55, 'low-barrier')).toBe(true);
+    expect(collidesWithObstacle(0, 0, 0, false, true, 0.55, 'low-barrier')).toBe(false);
+    expect(collidesWithObstacle(0, 0, 0, false, false, 0.55, 'high-barrier')).toBe(true);
+    expect(collidesWithObstacle(0, 0, 0, true, false, 0.55, 'high-barrier')).toBe(false);
+  });
+  it('refreshes timed power-ups, expires them and consumes shield once', () => {
+    let timers = collectPowerUp(createPowerUpTimers(), 'magnet');
+    timers = advancePowerUps(timers, 2);
+    expect(timers.magnet).toBe(6);
+    timers = collectPowerUp(timers, 'magnet');
+    expect(timers.magnet).toBe(8);
+    expect(advancePowerUps(timers, 9).magnet).toBe(0);
+    timers = collectPowerUp(timers, 'shield');
+    const blocked = consumeShield(timers);
+    expect(blocked.blocked).toBe(true);
+    expect(consumeShield(blocked.timers).blocked).toBe(false);
+  });
+  it('applies magnet reach and combo score multipliers', () => {
+    expect(magnetCollects(1, 0, 2)).toBe(true);
+    expect(magnetCollects(-1, 1, 1)).toBe(false);
+    expect(scoreWithCombo(25, 3, true)).toBe(150);
   });
   it('switches only in safe gravity zones and enforces cooldown', () => {
     const state = createMotionState();

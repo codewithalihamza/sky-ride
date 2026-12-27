@@ -299,17 +299,31 @@ export function createTrackSegment(
       const coin = mesh(new THREE.TorusGeometry(0.35, 0.11, 7, 12), gold, item);
       coin.rotation.y = Math.PI / 2;
       mesh(new THREE.SphereGeometry(0.13, 8, 6), glow(0xffefaa), item);
+    } else if (data.kind === 'crystal') {
+      const crystal = mesh(new THREE.IcosahedronGeometry(0.38, 1), glow(0x73fff3), item);
+      crystal.scale.set(0.85, 1.3, 0.85);
+      mesh(new THREE.OctahedronGeometry(0.58, 0), glow(0x31c9e6), item);
+    } else if (data.kind === 'powerup') {
+      const colors = { magnet: 0xff6db3, shield: 0x75fff1, speed: 0xffa53b, 'double-score': 0xffe26e };
+      const color = colors[data.powerUp ?? 'shield'];
+      mesh(new THREE.IcosahedronGeometry(0.48, 1), new THREE.MeshBasicMaterial({ color, wireframe: true }), item);
+      mesh(new THREE.SphereGeometry(0.2, 10, 8), glow(color), item);
     } else {
-      const crystal = mesh(new THREE.OctahedronGeometry(0.62, 0), purple, item);
-      crystal.scale.y = 1.34;
-      mesh(
-        new THREE.SphereGeometry(0.2, 8, 6),
-        glow(0xffafce),
-        item,
-        0,
-        0.55,
-        0,
-      );
+      const obstacle = data.obstacle ?? 'energy-barrier';
+      if (obstacle === 'rotating-gate') {
+        const ring = mesh(new THREE.TorusGeometry(0.66, 0.14, 8, 18), purple, item);
+        ring.rotation.y = Math.PI / 2;
+        mesh(new THREE.TorusGeometry(0.48, 0.045, 6, 16), glow(0xff9fca), item);
+      } else if (obstacle === 'floating-rock') {
+        const rock = mesh(new THREE.DodecahedronGeometry(0.72, 1), mat(0x866f73, 0.9), item);
+        rock.scale.set(1, 0.9, 0.8);
+      } else {
+        const height = obstacle === 'high-barrier' ? 1.4 : obstacle === 'low-barrier' ? 0.42 : 0.82;
+        const color = obstacle === 'gravity-obstacle' ? 0xc879ff : 0xff648d;
+        mesh(new THREE.BoxGeometry(1.45, 0.2, 0.35), mat(color, 0.24, 0.4), item, 0, height, 0);
+        for (const x of [-0.67, 0.67]) mesh(new THREE.CylinderGeometry(0.08, 0.12, height + 0.25, 8), glow(color), item, x, height * 0.5, 0);
+        if (obstacle === 'energy-barrier') item.userData.sway = 1;
+      }
     }
     group.add(item);
     return { data, mesh: item };

@@ -5,15 +5,15 @@ import type { RiderRig } from '../entities/rider';
 import { createTrackSegment, type Segment } from '../procedural/track';
 import { animateRider } from '../animations/motion';
 import { updateCamera } from '../camera/follow';
-import { createTrail } from '../effects/particles';
+import { createBursts, createTrail } from '../effects/particles';
 import { LANE_SPACING, SEGMENT_LENGTH } from '../config/game';
-import type { Side } from '../types/game';
+import type { PowerUpTimers, Side, TrackItem } from '../types/game';
 import { trackCenterAt, trackHeightAt } from '../procedural/path';
 import { smooth } from '../utils/math';
 import type { RiderAnimation } from '../animations/motion';
 import { loadCharacterModel } from '../entities/model';
 import type { MotionState } from '../gameplay/rules';
-import type { GravityZone, TrackItem } from '../types/game';
+import type { GravityZone } from '../types/game';
 import { TrackGenerator } from '../procedural/generator';
 import { ObjectPool } from '../procedural/pool';
 
@@ -27,6 +27,7 @@ export class World {
   readonly rider: THREE.Group;
   private readonly rig: RiderRig;
   private readonly trail: (x: number, y: number, dt: number) => void;
+  private readonly bursts: (x: number, y: number, z: number, color: number, dt: number) => void;
   private readonly sky: SkyEnvironment;
   private nextIndex = 0;
   private elapsed = 0;
@@ -62,6 +63,7 @@ export class World {
       this.rider.add(loaded.scene);
     });
     this.trail = createTrail(this.scene);
+    this.bursts = createBursts(this.scene);
     this.camera.position.set(0, 4, 10);
     this.resize();
     window.addEventListener('resize', this.resize);
@@ -168,9 +170,11 @@ export class World {
     distance: number,
     action: RiderAnimation,
     motion: MotionState,
-    onItem: (kind: 'coin' | 'hazard', itemLane: number) => void,
+    powerups: PowerUpTimers,
+    onItem: (item: TrackItem, nearMiss: boolean) => void,
   ): void {
     this.elapsed += dt;
+    this.bursts(0, 0, 0, 0, dt);
     for (const segment of this.segments) {
       segment.group.position.z += speed * dt;
       segment.group.traverse((object) => {
@@ -185,15 +189,24 @@ export class World {
       for (const item of segment.items) {
         if (item.data.hit) continue;
         const z = segment.group.position.z + item.data.z;
-        item.mesh.rotation.y += dt * 2.3;
-        if (
-          Math.abs(z) < 0.8 &&
-          item.data.lane === lane &&
-          item.data.side === side
-        ) {
+        item.mesh.rotation.y += dt * (item.data.kind === 'hazard' ? 1.7 : 2.3);
+        if (item.data.obstacle === 'rotating-gate') item.mesh.rotation.z += dt * 1.8;
+        if (item.data.obstacle === 'floating-rock') item.mesh.rotation.x += dt * 0.45;
+        if (item.mesh.userData.sway) item.mesh.position.x = Math.sin(this.elapsed * 2.1 + item.data.z) * 0.18;
+        const sameSide = item.data.side === side;
+        const magnetized = powerups.magnet > 0 && item.data.kind !== 'hazard' && Math.abs(z) < 2.4 && Math.abs(item.data.lane - lane) <= 1;
+        if (sameSide && item.data.kind !== 'hazard' && (magnetized || (Math.abs(z) < 0.8 && item.data.lane === lane))) {
           item.data.hit = true;
           item.mesh.visible = false;
-          onItem(item.data.kind, item.data.lane);
+          const position = item.mesh.getWorldPosition(new THREE.Vector3());
+          this.bursts(position.x, position.y, position.z, item.data.kind === 'coin' ? 0 : item.data.kind === 'crystal' ? 1 : 2, -1);
+          onItem(item.data, false);
+        } else if (item.data.kind === 'hazard' && sameSide && Math.abs(z) < 0.8) {
+          item.data.hit = true;
+          item.mesh.visible = false;
+          const position = item.mesh.getWorldPosition(new THREE.Vector3());
+          this.bursts(position.x, position.y, position.z, 3, -1);
+          onItem(item.data, item.data.lane !== lane && Math.abs(item.data.lane - lane) === 1);
         }
       }
     }

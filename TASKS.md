@@ -42,3 +42,12 @@
 - [x] Guarantee safe lanes, generate ahead, and recycle a fixed number of segment roots.
 - [x] Add visible gap sections, moving platforms, boosts, narrow bridge details, and gravity gates.
 - [x] Test deterministic generation, connectivity, route safety, difficulty, reaction distance, and bounded pool behavior.
+
+## Obstacles, collectibles, and power-ups
+
+- [x] Add distinct energy barriers, rotating gates, floating rocks, jump barriers, duck barriers, and gravity hazards to procedural item plans.
+- [x] Add animated coin, rare crystal, and four themed power-up pickups with segment reuse.
+- [x] Implement collision profiles, near misses, magnet range, shield charge, speed boost, duration refresh/expiry, and double-score behavior.
+- [x] Add coin, distance, gravity, near-miss, and combo scoring plus HUD power-up timers.
+- [x] Add sound and haptic hooks for pickups, crystals, shield saves, near misses, and power-ups.
+- [x] Test obstacle profiles, pickup timer refresh/expiry, shield consumption, magnet reach, and score multipliers.
