@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { createSky } from '../environments/sky';
+import { createSky, type SkyEnvironment } from '../environments/sky';
 import { createRider } from '../entities/rider';
 import { createTrackSegment, type Segment } from '../procedural/track';
 import { animateRider } from '../animations/motion';
@@ -7,6 +7,8 @@ import { updateCamera } from '../camera/follow';
 import { createTrail } from '../effects/particles';
 import { LANE_SPACING, SEGMENT_LENGTH } from '../config/game';
 import type { Side } from '../types/game';
+import { trackCenterAt, trackHeightAt } from '../procedural/path';
+import { smooth } from '../utils/math';
 
 export class World {
   readonly renderer: THREE.WebGLRenderer;
@@ -16,9 +18,10 @@ export class World {
   readonly rider: THREE.Group;
   private readonly board: THREE.Mesh;
   private readonly trail: (x: number, y: number, dt: number) => void;
-  private readonly sky: THREE.Group;
+  private readonly sky: SkyEnvironment;
   private nextIndex = 0;
   private elapsed = 0;
+  private ambienceTime = 0;
   private width = 0;
   private height = 0;
   constructor(container: HTMLElement, boardIndex: number) {
@@ -30,7 +33,7 @@ export class World {
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.5;
+    this.renderer.toneMappingExposure = 1.04;
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
     container.appendChild(this.renderer.domElement);
@@ -65,11 +68,11 @@ export class World {
   reset(): void {
     for (const segment of this.segments) this.removeSegment(segment);
     this.segments.length = 0;
-    this.nextIndex = 0;
+    this.nextIndex = -2;
     this.elapsed = 0;
-    this.rider.position.set(0, -0.05, 0);
+    this.rider.position.set(0, trackHeightAt(0) - 0.05, 0);
     this.rider.rotation.set(0, 0, 0);
-    for (let i = 0; i < 13; i++) this.addSegment();
+    for (let i = 0; i < 16; i++) this.addSegment();
   }
   private addSegment(): void {
     const previous = this.segments.at(-1);
@@ -90,10 +93,10 @@ export class World {
     speed: number,
     lane: number,
     side: Side,
+    distance: number,
     onItem: (kind: 'coin' | 'hazard') => void,
   ): void {
     this.elapsed += dt;
-    this.sky.position.z = (this.sky.position.z + speed * dt * 0.12) % 14;
     for (const segment of this.segments) {
       segment.group.position.z += speed * dt;
       for (const item of segment.items) {
@@ -111,15 +114,15 @@ export class World {
         }
       }
     }
-    while (this.segments[0]?.group.position.z > SEGMENT_LENGTH * 1.5) {
+    while (this.segments[0]?.group.position.z > SEGMENT_LENGTH * 3) {
       const old = this.segments.shift()!;
       this.removeSegment(old);
       this.addSegment();
     }
-    const targetY = side === 1 ? -0.05 : -2.66;
+    const targetY = trackHeightAt(distance) + (side === 1 ? -0.05 : -2.66);
     animateRider(
       this.rider,
-      lane * LANE_SPACING,
+      trackCenterAt(distance) + lane * LANE_SPACING,
       targetY,
       side,
       this.elapsed,
@@ -128,8 +131,32 @@ export class World {
     updateCamera(this.camera, this.rider.position.x, this.rider.position.y, dt);
     this.trail(this.rider.position.x, this.rider.position.y - side * 0.25, dt);
   }
-  render(): void {
+  render(dt = 0, preview = false, distance = 0): void {
     this.resize();
+    this.ambienceTime += dt;
+    this.sky.update(this.ambienceTime, distance);
+    if (preview) {
+      this.camera.position.x = smooth(
+        this.camera.position.x,
+        Math.sin(this.ambienceTime * 0.2) * 0.65,
+        1.3,
+        dt,
+      );
+      const portrait = this.camera.aspect < 0.7;
+      this.camera.position.y = smooth(
+        this.camera.position.y,
+        portrait ? 8.4 : 7.4,
+        1.3,
+        dt,
+      );
+      this.camera.position.z = smooth(
+        this.camera.position.z,
+        portrait ? 23.5 : 18.0,
+        1.3,
+        dt,
+      );
+      this.camera.lookAt(0, 0, -36);
+    } else this.camera.position.z = smooth(this.camera.position.z, 10, 2, dt);
     this.renderer.render(this.scene, this.camera);
   }
   destroy(): void {

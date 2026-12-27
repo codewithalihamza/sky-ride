@@ -15,3 +15,13 @@
 
 - [ ] Add original local GLB character and environment assets.
 - [ ] Profile on a midrange Android device and tune rendering quality.
+
+## Cloud Kingdom environment
+
+- [x] Build a gradient sky, atmospheric fog, sun and fill lighting, and instanced cloud banks.
+- [x] Add segmented grassy islands, rock foundations, trees, bushes, grass, mountains, waterfalls, distant structures, and animated flying cars.
+- [x] Build a continuous three-lane 3D track with turquoise outer lanes, orange center lane, white markings, segmented borders, elevation curves, ramps, and energy details.
+- [x] Keep the rider and pickups aligned to the procedural road surface and preserve gravity switching.
+- [x] Scroll and recycle island scenery during runs for endless parallax.
+- [x] Capture and inspect phone and desktop WebGL previews in `docs/screenshots/`.
+- [ ] Measure frame rate and adjust quality on a midrange Android device.

@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { LANE_SPACING, SEGMENT_LENGTH, TRACK_WIDTH } from '../config/game';
 import { createSegmentPlan } from './generator';
+import { segmentDistance, trackCenterAt, trackHeightAt } from './path';
 import { glow, mat, mesh } from '../rendering/materials';
 import type { TrackItem } from '../types/game';
 
@@ -8,111 +9,154 @@ export interface Segment {
   group: THREE.Group;
   items: { data: TrackItem; mesh: THREE.Object3D }[];
 }
-const road = mat(0x3ed8d4, 0.55);
-const edge = mat(0xbb7955);
-const stripe = glow(0x9af6ec);
+
+const laneSurface = [
+  mat(0x29c5c6, 0.38, 0.08),
+  mat(0xffae4d, 0.49),
+  mat(0x29c5c6, 0.38, 0.08),
+];
+const white = new THREE.MeshStandardMaterial({
+  color: 0xf6faff,
+  roughness: 0.38,
+  emissive: 0x508c98,
+  emissiveIntensity: 0.14,
+});
+const deck = mat(0x896850);
+const borderMaterials = [mat(0xb4764e), mat(0xc88d59), mat(0xa36946)];
+const metal = mat(0x35606b, 0.3, 0.55);
+const energy = new THREE.MeshBasicMaterial({ color: 0x54f9f0 });
 const gold = mat(0xffd768, 0.2, 0.65);
 const purple = mat(0xff648d, 0.28, 0.2);
-const center = mat(0xffab48);
+
+function ribbon(
+  index: number,
+  left: number,
+  right: number,
+  yOffset: number,
+  material: THREE.Material,
+  parent: THREE.Group,
+  zStart = -SEGMENT_LENGTH / 2,
+  zEnd = SEGMENT_LENGTH / 2,
+): void {
+  const steps = Math.max(2, Math.round((zEnd - zStart) / 0.75));
+  const positions: number[] = [];
+  const indices: number[] = [];
+  for (let i = 0; i <= steps; i++) {
+    const z = zStart + ((zEnd - zStart) * i) / steps;
+    const y = trackHeightAt(segmentDistance(index, z)) - 1.03 + yOffset;
+    const center = trackCenterAt(segmentDistance(index, z));
+    positions.push(left + center, y, z, right + center, y, z);
+    if (i < steps) {
+      const a = i * 2;
+      indices.push(a, a + 2, a + 1, a + 1, a + 2, a + 3);
+    }
+  }
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute(
+    'position',
+    new THREE.Float32BufferAttribute(positions, 3),
+  );
+  geometry.setIndex(indices);
+  geometry.computeVertexNormals();
+  const surface = mesh(geometry, material, parent);
+  surface.receiveShadow = true;
+}
+
 export function createTrackSegment(index: number): Segment {
   const plan = createSegmentPlan(index);
   const group = new THREE.Group();
   group.position.z = -index * SEGMENT_LENGTH;
-  mesh(
-    new THREE.BoxGeometry(TRACK_WIDTH, 0.65, SEGMENT_LENGTH + 0.08),
-    road,
-    group,
-    0,
-    -1.38,
-    0,
-  );
-  mesh(
-    new THREE.BoxGeometry(1.3, 0.025, SEGMENT_LENGTH - 0.08),
-    center,
-    group,
-    0,
-    -1.03,
-    0,
-  );
-  mesh(
-    new THREE.BoxGeometry(0.12, 0.028, SEGMENT_LENGTH - 0.08),
-    stripe,
-    group,
-    0,
-    -1.005,
-    0,
-  );
+  const bounds = [-TRACK_WIDTH / 2, -1.13, 1.13, TRACK_WIDTH / 2];
+  for (let lane = 0; lane < 3; lane++)
+    ribbon(
+      index,
+      bounds[lane],
+      bounds[lane + 1],
+      0.045,
+      laneSurface[lane],
+      group,
+    );
+  ribbon(index, -TRACK_WIDTH / 2, TRACK_WIDTH / 2, -0.54, deck, group);
   for (const x of [-TRACK_WIDTH / 2, TRACK_WIDTH / 2]) {
-    mesh(
-      new THREE.BoxGeometry(0.28, 0.55, SEGMENT_LENGTH),
-      edge,
-      group,
-      x,
-      -0.83,
-      0,
-    );
-    mesh(
-      new THREE.BoxGeometry(0.09, 0.055, SEGMENT_LENGTH - 0.3),
-      stripe,
-      group,
-      x,
-      -0.52,
-      0,
-    );
+    ribbon(index, x - 0.11, x + 0.11, 0.17, metal, group);
+    ribbon(index, x - 0.055, x + 0.055, 0.2, energy, group);
   }
-  for (const x of [-LANE_SPACING / 2, LANE_SPACING / 2])
-    for (let z = -4; z <= 4; z += 3)
-      mesh(
-        new THREE.BoxGeometry(0.055, 0.025, 1.2),
-        stripe,
-        group,
-        x,
-        -1.04,
+  for (const x of [-1.13, 1.13, -3.28, 3.28])
+    ribbon(index, x - 0.055, x + 0.055, 0.072, white, group);
+  const borderGeometry = new THREE.BoxGeometry(0.72, 0.62, 0.84);
+  const boltGeometry = new THREE.CylinderGeometry(0.055, 0.055, 0.025, 6);
+  const borderInstances = borderMaterials.map(
+    (material) => new THREE.InstancedMesh(borderGeometry, material, 10),
+  );
+  const boltInstances = new THREE.InstancedMesh(boltGeometry, metal, 26);
+  const counts = [0, 0, 0];
+  let boltCount = 0;
+  const dummy = new THREE.Object3D();
+  for (let z = -5.5, n = 0; z < 6; z += 0.92, n++) {
+    for (const side of [-1, 1]) {
+      const h0 = trackHeightAt(segmentDistance(index, z - 0.41));
+      const h1 = trackHeightAt(segmentDistance(index, z + 0.41));
+      dummy.position.set(
+        side * 4.21 + trackCenterAt(segmentDistance(index, z)),
+        (h0 + h1) / 2 - 0.19,
         z,
       );
-  for (let z = -5; z <= 5; z += 2.5) {
-    mesh(
-      new THREE.BoxGeometry(0.45, 0.12, 0.28),
-      glow(0x68e8ed),
-      group,
-      -3.46,
-      -0.74,
-      z,
-    );
-    mesh(
-      new THREE.BoxGeometry(0.45, 0.12, 0.28),
-      glow(0x68e8ed),
-      group,
-      3.46,
-      -0.74,
-      z,
-    );
+      dummy.rotation.set(-Math.atan2(h1 - h0, 0.82), 0, 0);
+      dummy.updateMatrix();
+      borderInstances[n % 3].setMatrixAt(counts[n % 3]++, dummy.matrix);
+      dummy.position.set(
+        side * 4.21 + trackCenterAt(segmentDistance(index, z)),
+        trackHeightAt(segmentDistance(index, z)) + 0.14,
+        z,
+      );
+      dummy.rotation.set(0, 0, Math.PI / 2);
+      dummy.updateMatrix();
+      boltInstances.setMatrixAt(boltCount++, dummy.matrix);
+    }
   }
+  borderInstances.forEach((instances, materialIndex) => {
+    instances.count = counts[materialIndex];
+    instances.instanceMatrix.needsUpdate = true;
+    group.add(instances);
+  });
+  boltInstances.count = boltCount;
+  boltInstances.instanceMatrix.needsUpdate = true;
+  group.add(boltInstances);
   if (plan.arch) {
-    for (const x of [-4.2, 4.2])
+    const h = trackHeightAt(index * SEGMENT_LENGTH);
+    for (const x of [-4.6, 4.6]) {
       mesh(
-        new THREE.BoxGeometry(0.36, 5.3, 0.38),
-        mat(0xbec5ed),
+        new THREE.CylinderGeometry(0.14, 0.22, 3.6, 8),
+        metal,
         group,
-        x,
-        1.52,
+        x + trackCenterAt(index * SEGMENT_LENGTH),
+        h + 0.9,
         0,
       );
+      mesh(
+        new THREE.SphereGeometry(0.24, 8, 6),
+        energy,
+        group,
+        x + trackCenterAt(index * SEGMENT_LENGTH),
+        h + 2.7,
+        0,
+      );
+    }
     mesh(
-      new THREE.BoxGeometry(8.7, 0.38, 0.38),
-      mat(0xbec5ed),
+      new THREE.BoxGeometry(9.1, 0.16, 0.18),
+      metal,
       group,
-      0,
-      4.2,
+      trackCenterAt(index * SEGMENT_LENGTH),
+      h + 2.7,
       0,
     );
-    mesh(new THREE.BoxGeometry(8, 0.1, 0.1), stripe, group, 0, 3.95, 0);
   }
   const items = plan.items.map((data) => {
     const item = new THREE.Group();
     item.position.set(
-      data.lane * LANE_SPACING,
-      data.side === 1 ? -0.05 : -2.67,
+      data.lane * LANE_SPACING + trackCenterAt(segmentDistance(index, data.z)),
+      trackHeightAt(segmentDistance(index, data.z)) +
+        (data.side === 1 ? -0.05 : -2.67),
       data.z,
     );
     if (data.kind === 'coin') {

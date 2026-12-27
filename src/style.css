@@ -184,6 +184,11 @@ button:focus-visible {
 .panel.visible {
   display: flex;
 }
+.cinematic-preview .panel,
+.cinematic-preview .topbar,
+.cinematic-preview .vignette {
+  display: none;
+}
 .hero-mark {
   font-size: 36px;
   color: #ffd36c;

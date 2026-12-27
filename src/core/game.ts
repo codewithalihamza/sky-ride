@@ -25,12 +25,21 @@ export class Game {
   private runCoins = 0;
   private lastTime = 0;
   private backgrounded = false;
+  private readonly cinematicPreview = new URLSearchParams(
+    window.location.search,
+  ).has('preview');
   constructor(root: HTMLElement) {
     this.screen = new Screen(root);
   }
   async init(): Promise<void> {
     this.progress = await loadProgress();
     this.world = new World(this.screen.worldElement, this.progress.board);
+    if (this.cinematicPreview) {
+      this.screen.root.classList.add('cinematic-preview');
+      this.screen.worldElement.addEventListener('click', () => {
+        if (this.status === 'menu') this.start();
+      });
+    }
     this.screen.onStart = () => this.start();
     this.screen.onResume = () => {
       if (this.status === 'over') this.status = 'menu';
@@ -74,6 +83,7 @@ export class Game {
     };
   }
   private start(): void {
+    this.screen.root.classList.remove('cinematic-preview');
     this.world.reset();
     this.status = 'running';
     this.lane = 0;
@@ -128,6 +138,7 @@ export class Game {
           runSpeed(this.distance),
           this.lane,
           this.side,
+          this.distance,
           (kind) => {
             if (kind === 'coin') {
               this.runCoins++;
@@ -137,7 +148,7 @@ export class Game {
         );
         this.screen.update(this.snapshot());
       }
-      this.world.render();
+      this.world.render(dt, this.status === 'menu', this.distance);
     }
     requestAnimationFrame(this.frame);
   };

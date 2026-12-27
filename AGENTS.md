@@ -17,6 +17,7 @@
 
 - Premium stylized cartoon look: luminous sky, floating sculpted tracks, saturated teal and violet, gold collectibles, readable silhouettes and polished compact UI.
 - Treat `docs/reference/sky-ride.webp` as the primary reference when available. Keep portrait composition and safe-area spacing.
+- Keep Cloud Kingdom scenery as actual Three.js geometry and shaders: floating grassy islands, rock mountains, waterfalls, cloud banks, flying traffic, and a turquoise and orange three-lane elevated track. Never use the reference image as a gameplay backdrop.
 
 ## Code and verification
 

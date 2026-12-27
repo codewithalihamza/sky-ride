@@ -1,93 +1,110 @@
 import * as THREE from 'three';
+import { createClouds } from './clouds';
+import { createIslands } from './islands';
+import { createMountains, createSkyline } from './landmarks';
+import { createTraffic } from './traffic';
 import { mat, mesh } from '../rendering/materials';
 
-export function createSky(scene: THREE.Scene): THREE.Group {
-  scene.background = new THREE.Color(0x8fcbef);
-  scene.fog = new THREE.FogExp2(0x9bc6ef, 0.008);
-  scene.add(new THREE.HemisphereLight(0xc5f3ff, 0x7264a3, 2.3));
-  const sun = new THREE.DirectionalLight(0xffe4bd, 2.5);
-  sun.position.set(-7, 16, -15);
-  sun.castShadow = true;
-  sun.shadow.mapSize.set(1024, 1024);
-  sun.shadow.camera.left = -15;
-  sun.shadow.camera.right = 15;
-  sun.shadow.camera.top = 15;
-  sun.shadow.camera.bottom = -15;
-  scene.add(sun);
-  const world = new THREE.Group();
-  scene.add(world);
-  const cloudMat = new THREE.MeshStandardMaterial({
-    color: 0xf5faff,
-    roughness: 1,
-    transparent: true,
-    opacity: 0.83,
-  });
-  const islandMats = [mat(0x6d7cbb), mat(0x7772ae), mat(0x93a1cd)];
-  for (let i = 0; i < 24; i++) {
-    const z = -i * 14 - 16;
-    const side = i % 2 ? -1 : 1;
-    const x = side * (10 + ((i * 7) % 13));
-    const cloud = new THREE.Group();
-    cloud.position.set(x, -5 + (i % 4), z);
-    world.add(cloud);
-    for (let j = 0; j < 3; j++) {
-      const puff = mesh(
-        new THREE.SphereGeometry(1.8 + j * 0.28, 8, 6),
-        cloudMat,
-        cloud,
-        (j - 1) * 1.8,
-        0,
-        j * 0.4,
+export interface SkyEnvironment {
+  group: THREE.Group;
+  update: (time: number, distance: number) => void;
+}
+
+function createGradient(scene: THREE.Scene): void {
+  const sky = new THREE.Mesh(
+    new THREE.SphereGeometry(250, 24, 12),
+    new THREE.ShaderMaterial({
+      side: THREE.BackSide,
+      depthWrite: false,
+      fog: false,
+      vertexShader:
+        'varying vec3 vPos;void main(){vPos=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);}',
+      fragmentShader: `varying vec3 vPos;
+      void main(){float h=normalize(vPos).y;
+      vec3 warm=vec3(.93,.85,.69),horizon=vec3(.42,.72,.82),top=vec3(.13,.40,.65);
+      vec3 c=mix(warm,horizon,smoothstep(-.24,.07,h));
+      c=mix(c,top,smoothstep(.015,.54,h));
+      float sun=pow(max(0.,dot(normalize(vPos),normalize(vec3(-.45,.34,-.8)))),26.);
+      c+=vec3(1.,.73,.4)*sun*.34;
+      gl_FragColor=vec4(c,1.);}`,
+    }),
+  );
+  sky.frustumCulled = false;
+  scene.add(sky);
+}
+
+function createBridges(group: THREE.Group): void {
+  const wood = mat(0xb8895e);
+  const cable = mat(0xd7cfaf, 0.6, 0.2);
+  for (const [side, z, length] of [
+    [-1, -46, 7],
+    [1, -69, 5],
+    [-1, -103, 7],
+  ]) {
+    const direction = Number(side);
+    for (let i = 0; i < Number(length) * 3; i++) {
+      const x = direction * (4.6 + i * 0.34);
+      const h = -1.5 - Math.sin((i / (Number(length) * 3)) * Math.PI) * 0.8;
+      const plank = mesh(
+        new THREE.BoxGeometry(0.31, 0.15, 1.15),
+        wood,
+        group,
+        x,
+        h,
+        Number(z),
       );
-      puff.scale.y = 0.48;
+      plank.rotation.z =
+        direction * Math.sin((i / (Number(length) * 3)) * Math.PI) * 0.13;
     }
-    if (i % 3 === 0) {
-      const island = mesh(
-        new THREE.ConeGeometry(2.7, 4.5, 6),
-        islandMats[i % islandMats.length],
-        world,
-        x * 1.2,
-        -9,
-        z - 8,
+    for (const dz of [-0.54, 0.54]) {
+      const rail = mesh(
+        new THREE.CylinderGeometry(0.04, 0.04, Number(length), 6),
+        cable,
+        group,
+        direction * (4.6 + Number(length) / 2),
+        -0.55,
+        Number(z) + dz,
       );
-      island.rotation.z = Math.PI;
-      mesh(
-        new THREE.CylinderGeometry(2.9, 2.5, 0.45, 6),
-        mat(0x7fc8aa),
-        world,
-        x * 1.2,
-        -6.7,
-        z - 8,
-      );
-      mesh(
-        new THREE.CylinderGeometry(1.5, 1.5, 4.7, 8),
-        new THREE.MeshBasicMaterial({
-          color: 0x68edee,
-          transparent: true,
-          opacity: 0.5,
-        }),
-        world,
-        x * 1.2,
-        -9.2,
-        z - 8,
-      );
-      mesh(
-        new THREE.CylinderGeometry(0.16, 0.22, 1.3, 6),
-        mat(0x735d4a),
-        world,
-        x * 1.2 + 0.9,
-        -5.85,
-        z - 8,
-      );
-      mesh(
-        new THREE.IcosahedronGeometry(0.8, 0),
-        mat(0x65b982),
-        world,
-        x * 1.2 + 0.9,
-        -4.9,
-        z - 8,
-      );
+      rail.rotation.z = Math.PI / 2;
     }
   }
-  return world;
+}
+
+export function createSky(scene: THREE.Scene): SkyEnvironment {
+  scene.background = new THREE.Color(0x8bc7dd);
+  scene.fog = new THREE.FogExp2(0x90c5cd, 0.0052);
+  createGradient(scene);
+  scene.add(new THREE.AmbientLight(0xe5f2ec, 0.34));
+  scene.add(new THREE.HemisphereLight(0xc6f1fa, 0x816b5e, 1.25));
+  const sun = new THREE.DirectionalLight(0xffdfa8, 2.1);
+  sun.position.set(-22, 36, -36);
+  sun.castShadow = true;
+  sun.shadow.mapSize.set(1024, 1024);
+  sun.shadow.camera.left = -20;
+  sun.shadow.camera.right = 20;
+  sun.shadow.camera.top = 20;
+  sun.shadow.camera.bottom = -20;
+  sun.shadow.camera.near = 1;
+  sun.shadow.camera.far = 90;
+  sun.shadow.normalBias = 0.025;
+  scene.add(sun);
+  const fill = new THREE.DirectionalLight(0x8ee9f6, 0.55);
+  fill.position.set(22, 10, -5);
+  scene.add(fill);
+  const group = new THREE.Group();
+  scene.add(group);
+  const updateClouds = createClouds(group);
+  createMountains(group);
+  createSkyline(group);
+  const updateIslands = createIslands(group);
+  const updateTraffic = createTraffic(group);
+  createBridges(group);
+  return {
+    group,
+    update: (time, distance) => {
+      updateClouds(time);
+      updateIslands(time, distance);
+      updateTraffic(time);
+    },
+  };
 }

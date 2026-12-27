@@ -9,6 +9,8 @@ npm install
 npm run dev
 ```
 
+Open `/?preview=1` for a clean cinematic view of the live 3D environment; click the scene to start a ride. Mobile and desktop captures are in `docs/screenshots/`.
+
 Swipe left or right to change lanes. Swipe up or down to switch gravity and ride the opposite side of the track. Collect gold orbs, dodge crystal obstacles, and unlock board colors in the garage. Keyboard: left/right arrows or A/D for lanes; up/down arrows or W/S/space for gravity; Escape to pause.
 
 ## Verify
