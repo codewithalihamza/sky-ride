@@ -115,3 +115,14 @@ Audio provenance: `sky-ride-ambient.wav` (original instrumental game cue) and `s
 - [ ] Benchmark Low / Medium / High on actual low-end and mid-range Android devices, including sustained sessions, thermal behavior, and native lifecycle restoration.
 
 Browser-only performance evidence (Playwright Chromium on the development host, 390Ã—844 emulated viewport; not an Android hardware benchmark): 49 periodic gameplay samples averaged 60 FPS, minimum 60 FPS, with reported frame time max 16.7 ms. Final sample: 472 draw calls, 114,678 triangles, 453 visible scene objects, 335 geometries, 5 textures, DPR 1.00, and 39 MB JS heap. Five cycles through the four environments reduced renderer geometry count from 340 to 335. Gameplay-session renderer geometry count varied by +31 between first and last periodic samples while JS heap fell 6 MB; this can include segment-plan variation and object-pool warm-up, so it does not prove a steady-state Android memory trend. The project has no raster texture pack or bundled GLB to compress; local procedural CanvasTextures remain small, and the optional rider GLB is idle-loaded only when the local file exists. Production build still reports an 801.8 kB main JS chunk and bundles 1.92 MB effects plus 6.14 MB ambient WAV files; audio is a significant download-free startup/storage footprint and was not transcoded in this pass.
+
+## QA review (2026-12-28)
+
+- [x] Expand deterministic track QA to 50,000 generated segments over 25 seeds, checking connected transforms, safe lanes, gravity-route hazards, item bounds, power-up count, and collectible spawn consistency.
+- [x] Add Playwright checks for four portrait sizes (320×568, 360×800, 390×844, 430×932), swipe input, horizontal overflow, external requests, and browser errors.
+- [x] Fix missing local favicon discovered as repeated browser 404s.
+- [x] Run ESLint, TypeScript production typecheck/build, Vitest, and serial Playwright suite: lint passed; 29 Vitest tests passed; build passed; 12 Playwright tests passed.
+- [x] Re-run full serial Playwright suite after the favicon fix, including the previously outstanding progression/save test.
+- [ ] Physical-device QA remains outstanding: Android touch/haptics/back button, native Preferences persistence, display cutouts, sustained performance/thermal behavior, and lifecycle recovery.
+
+QA notes: browser performance test sampled 49 frames over its 45-second mobile viewport session, averaging 59.96 FPS with 58 FPS minimum and 17.2 ms maximum frame time; geometry drift was 29 and reported heap drift was +1 MB. This is desktop Chromium emulation, not device evidence. Build succeeds with Vite's >500 kB chunk advisory (main JS 801.8 kB minified); WAV bundles are 1.92 MB and 6.14 MB. Automated checks do not prove absence of every gameplay softlock/fall-through case or native-device memory leak; no physical Android device was available in this review.

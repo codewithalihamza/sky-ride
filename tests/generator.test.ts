@@ -60,4 +60,61 @@ describe('deterministic endless track generation', () => {
     for (let i = 0; i < 30; i++) pool.release({});
     expect(pool.size).toBe(18);
   });
+  it('keeps the declared safe route clear on both gravity surfaces across seeds', () => {
+    for (const seed of [0, 1, 2, 17, 712, 0xdeadbeef, 0xffffffff]) {
+      const generator = new TrackGenerator(seed);
+      for (let i = 0; i < 240; i++) {
+        const segment = generator.generate();
+        expect(
+          segment.safeLanes.length,
+          `seed ${seed}, segment ${i}`,
+        ).toBeGreaterThan(0);
+        for (const lane of segment.safeLanes) {
+          expect([-1, 0, 1]).toContain(lane);
+          expect(
+            segment.items.some(
+              (item) =>
+                item.kind === 'hazard' && item.lane === lane && item.side === 1,
+            ),
+          ).toBe(false);
+        }
+        if (segment.gravityZone?.route === 'upper') {
+          expect(segment.gravityZone.safe).toBe(true);
+          expect(segment.gravityZone.upperLanes.length).toBeGreaterThan(0);
+          for (const lane of segment.gravityZone.upperLanes)
+            expect(
+              segment.items.some(
+                (item) =>
+                  item.kind === 'hazard' &&
+                  item.lane === lane &&
+                  item.side === -1,
+              ),
+            ).toBe(false);
+        }
+        expect(
+          segment.items.filter((item) => item.kind === 'powerup').length,
+        ).toBeLessThanOrEqual(1);
+        expect(segment.collectibleSpawnPoints.length).toBe(
+          segment.items.filter(
+            (item) =>
+              item.kind === 'coin' ||
+              item.kind === 'crystal' ||
+              item.kind === 'powerup',
+          ).length,
+        );
+      }
+    }
+  });
+  it('holds a bounded active template history during long seeded runs', () => {
+    for (let seed = 0; seed < 25; seed++) {
+      const generator = new TrackGenerator(seed);
+      let previous: ReturnType<TrackGenerator['generate']> | undefined;
+      for (let i = 0; i < 2000; i++) {
+        const segment = generator.generate();
+        if (previous) expect(segment.entry).toEqual(previous.exit);
+        expect(segment.items.length).toBeLessThanOrEqual(8);
+        previous = segment;
+      }
+    }
+  });
 });
