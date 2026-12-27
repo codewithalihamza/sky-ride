@@ -13,6 +13,7 @@ import { smooth } from '../utils/math';
 import type { RiderAnimation } from '../animations/motion';
 import { loadCharacterModel } from '../entities/model';
 import type { MotionState } from '../gameplay/rules';
+import type { GravityZone, TrackItem } from '../types/game';
 
 export class World {
   readonly renderer: THREE.WebGLRenderer;
@@ -28,6 +29,8 @@ export class World {
   private ambienceTime = 0;
   private width = 0;
   private height = 0;
+  private gravityRoll = 0;
+  private reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   constructor(container: HTMLElement, boardIndex: number) {
     this.renderer = new THREE.WebGLRenderer({
       antialias: true,
@@ -74,6 +77,16 @@ export class World {
   };
   setBoard(color: number): void {
     (this.rig.board.material as THREE.MeshStandardMaterial).color.setHex(color);
+  }
+  getGravityWindow(distance: number, lane: number, side: Side): { zone?: GravityZone; obstacles: TrackItem[] } {
+    const active = this.segments.find((segment) => segment.gravityZone && Math.abs(segment.group.position.z + (segment.gravityZone.start + segment.gravityZone.end) * 0.5) < 3.8);
+    const obstacles: TrackItem[] = [];
+    for (const segment of this.segments) for (const item of segment.items) {
+      const relativeZ = segment.group.position.z + item.data.z;
+      if (item.data.kind === 'hazard' && !item.data.hit && item.data.side === (side === 1 ? -1 : 1) && Math.abs(relativeZ) < 4) obstacles.push({ ...item.data, z: relativeZ });
+    }
+    const zone = active?.gravityZone;
+    return { zone: zone ? { ...zone, start: distance - 1, end: distance + 4, safe: !obstacles.some((item) => item.lane === lane && item.z > 0) } : undefined, obstacles };
   }
   reset(): void {
     for (const segment of this.segments) this.removeSegment(segment);
@@ -133,7 +146,7 @@ export class World {
     }
     const jump = motion.verticalPosition;
     const duck = motion.duckRemaining > 0;
-    const targetY = trackHeightAt(distance) + (side === 1 ? -0.05 : -2.66) + jump;
+    const targetY = trackHeightAt(distance) + (side === 1 ? -0.05 : -1.58) - side * jump;
     animateRider(
       this.rig,
       trackCenterAt(distance) + lane * LANE_SPACING,
@@ -145,6 +158,9 @@ export class World {
       duck ? 'ducking' : jump > 0.08 ? 'jumping' : action,
     );
     updateCamera(this.camera, this.rider.position.x, this.rider.position.y, dt, speed, this.elapsed);
+    const desiredRoll = side === 1 ? 0 : Math.PI;
+    this.gravityRoll = this.reducedMotion ? desiredRoll : this.gravityRoll + (desiredRoll - this.gravityRoll) * (1 - Math.exp(-5 * dt));
+    this.camera.rotateZ(this.gravityRoll);
     this.trail(this.rider.position.x, this.rider.position.y - side * 0.25, dt);
   }
   render(dt = 0, preview = false, distance = 0): void {

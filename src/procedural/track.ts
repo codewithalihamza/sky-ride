@@ -3,11 +3,12 @@ import { LANE_SPACING, SEGMENT_LENGTH, TRACK_WIDTH } from '../config/game';
 import { createSegmentPlan } from './generator';
 import { segmentDistance, trackCenterAt, trackHeightAt } from './path';
 import { glow, mat, mesh } from '../rendering/materials';
-import type { TrackItem } from '../types/game';
+import type { GravityZone, TrackItem } from '../types/game';
 
 export interface Segment {
   group: THREE.Group;
   items: { data: TrackItem; mesh: THREE.Object3D }[];
+  gravityZone?: GravityZone;
 }
 
 const laneSurface = [
@@ -77,6 +78,16 @@ export function createTrackSegment(index: number): Segment {
       group,
     );
   ribbon(index, -TRACK_WIDTH / 2, TRACK_WIDTH / 2, -0.54, deck, group);
+  if (plan.gravityZone) {
+    const zoneMaterial = new THREE.MeshBasicMaterial({ color: 0x79fff2, transparent: true, opacity: 0.8 });
+    for (const z of [-4.3, 4.3]) {
+      ribbon(index, -3.7, -3.52, 0.24, zoneMaterial, group, z - 0.15, z + 0.15);
+      ribbon(index, 3.52, 3.7, 0.24, zoneMaterial, group, z - 0.15, z + 0.15);
+      const hoop = mesh(new THREE.TorusGeometry(2.2, 0.045, 6, 28), glow(0x75fff1), group, trackCenterAt(index * SEGMENT_LENGTH + z), trackHeightAt(index * SEGMENT_LENGTH + z) - 0.72, z);
+      hoop.scale.set(1.72, 0.38, 1);
+      hoop.rotation.x = Math.PI / 2;
+    }
+  }
   for (const x of [-TRACK_WIDTH / 2, TRACK_WIDTH / 2]) {
     ribbon(index, x - 0.11, x + 0.11, 0.17, metal, group);
     ribbon(index, x - 0.055, x + 0.055, 0.2, energy, group);
@@ -156,7 +167,7 @@ export function createTrackSegment(index: number): Segment {
     item.position.set(
       data.lane * LANE_SPACING + trackCenterAt(segmentDistance(index, data.z)),
       trackHeightAt(segmentDistance(index, data.z)) +
-        (data.side === 1 ? -0.05 : -2.67),
+        (data.side === 1 ? -0.05 : -1.58),
       data.z,
     );
     if (data.kind === 'coin') {
@@ -178,5 +189,5 @@ export function createTrackSegment(index: number): Segment {
     group.add(item);
     return { data, mesh: item };
   });
-  return { group, items };
+  return { group, items, gravityZone: plan.gravityZone };
 }

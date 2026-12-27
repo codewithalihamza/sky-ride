@@ -8,6 +8,7 @@ export interface TrackItem {
   z: number;
   hit: boolean;
 }
+export interface GravityZone { start: number; end: number; upperLanes: number[]; safe: boolean; route: 'upper' | 'lower'; }
 export interface Progress {
   best: number;
   coins: number;

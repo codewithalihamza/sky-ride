@@ -14,6 +14,7 @@ export class Screen {
   onResume = (): void => undefined;
   onPause = (): void => undefined;
   onGravity = (): void => undefined;
+  onTutorial = (): void => undefined;
   onAction: (action: Action) => void = () => undefined;
   onBoard: (index: number) => void = () => undefined;
   constructor(root: HTMLElement) {
@@ -30,6 +31,7 @@ export class Screen {
     root.querySelector('#jump')!.addEventListener('click', () => this.onAction('jump'));
     root.querySelector('#duck')!.addEventListener('pointerdown', () => this.onAction('duck'));
     root.querySelector('#gravity')!.addEventListener('click', () => this.onGravity());
+    root.querySelector('#tutorial')?.addEventListener('click', () => this.onTutorial());
   }
   get worldElement(): HTMLElement {
     return this.root.querySelector('#world')!;

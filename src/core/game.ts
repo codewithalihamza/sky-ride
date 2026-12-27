@@ -12,6 +12,7 @@ import {
   requestDuck,
   requestJump,
   switchGravity,
+  canSwitchGravity,
   FIXED_STEP,
   collidesWithObstacle,
 } from '../gameplay/rules';
@@ -86,7 +87,7 @@ export class Game {
     return {
       status: this.status,
       distance: this.distance,
-      score: runScore(this.distance, this.runCoins),
+      score: runScore(this.distance, this.runCoins) + this.motion.gravityBonus,
       runCoins: this.runCoins,
       lane: this.lane,
       side: this.side,
@@ -124,7 +125,10 @@ export class Game {
     }
     if (this.status !== 'running') return;
     if (action === 'gravity') {
-      this.side = switchGravity(this.motion);
+      const { zone, obstacles } = this.world.getGravityWindow(this.distance, this.lane, this.side);
+      if (!canSwitchGravity(this.motion, zone, obstacles, this.lane, this.distance + 2)) return;
+      if (!switchGravity(this.motion, zone, obstacles)) return;
+      this.side = this.motion.side;
       this.animation = 'gravity-switch';
       feedback('flip');
       window.setTimeout(() => { if (this.status === 'running') this.animation = 'hoverboarding'; }, 420);
