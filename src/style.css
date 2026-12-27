@@ -147,6 +147,43 @@ button:focus-visible {
 .side-badge.visible {
   display: block;
 }
+.touch-actions {
+  display: none;
+  position: absolute;
+  z-index: 2;
+  right: 14px;
+  bottom: calc(env(safe-area-inset-bottom) + 54px);
+  flex-direction: column;
+  gap: 10px;
+}
+.touch-actions.visible {
+  display: flex;
+}
+.touch-actions button {
+  display: flex;
+  width: 54px;
+  height: 54px;
+  border: 1px solid #dfffffa8;
+  border-radius: 18px;
+  background: #153858a8;
+  box-shadow: 0 5px 16px #14285552;
+  color: #eaffff;
+  align-items: center;
+  justify-content: center;
+  flex-direction: column;
+  font-size: 20px;
+  touch-action: manipulation;
+}
+.touch-actions button small {
+  margin-top: 1px;
+  font-size: 7px;
+  letter-spacing: 1px;
+  font-weight: 900;
+}
+#gravity {
+  color: #a4fff0;
+  border-color: #70fff3;
+}
 .bottom-hint {
   display: none;
   position: absolute;
@@ -328,6 +365,17 @@ button:focus-visible {
   font-size: 8px;
   color: #9eebdf;
   margin-top: 5px;
+}
+@media (hover: hover) and (pointer: fine) {
+  .touch-actions {
+    display: none !important;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .bottom-hint,
+  .touch-actions button {
+    transition: none !important;
+  }
 }
 .offline {
   font-size: 9px;

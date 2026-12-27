@@ -6,8 +6,14 @@ import {
   nextLane,
   runScore,
   runSpeed,
-  switchSide,
   unlock,
+  advanceMotion,
+  createMotionState,
+  requestDuck,
+  requestJump,
+  switchGravity,
+  FIXED_STEP,
+  collidesWithObstacle,
 } from '../gameplay/rules';
 import { bindInput, type Action } from '../input/gestures';
 import { loadProgress, saveProgress } from '../storage/progress';
@@ -27,6 +33,8 @@ export class Game {
   private lastTime = 0;
   private backgrounded = false;
   private animation: RiderAnimation = 'idle';
+  private motion = createMotionState();
+  private accumulator = 0;
   private readonly cinematicPreview = new URLSearchParams(
     window.location.search,
   ).has('preview');
@@ -49,6 +57,8 @@ export class Game {
       this.screen.update(this.snapshot());
     };
     this.screen.onPause = () => this.pause();
+    this.screen.onGravity = () => this.handle('gravity');
+    this.screen.onAction = (action) => this.handle(action);
     this.screen.onBoard = (index) => {
       if (this.progress.unlocked.includes(index))
         this.progress = { ...this.progress, board: index };
@@ -94,6 +104,8 @@ export class Game {
     this.animation = 'hoverboarding';
     this.distance = 0;
     this.runCoins = 0;
+    this.motion = createMotionState();
+    this.accumulator = 0;
     this.screen.update(this.snapshot());
   }
   private pause(): void {
@@ -111,19 +123,28 @@ export class Game {
       return;
     }
     if (this.status !== 'running') return;
+    if (action === 'gravity') {
+      this.side = switchGravity(this.motion);
+      this.animation = 'gravity-switch';
+      feedback('flip');
+      window.setTimeout(() => { if (this.status === 'running') this.animation = 'hoverboarding'; }, 420);
+      return;
+    }
     if (action === 'left' || action === 'right') {
-      this.lane = nextLane(this.lane, action === 'left' ? -1 : 1);
+      this.motion.lane = nextLane(this.motion.lane, action === 'left' ? -1 : 1);
+      this.lane = this.motion.lane;
       this.animation = action === 'left' ? 'lean-left' : 'lean-right';
       window.setTimeout(() => {
         if (this.status === 'running') this.animation = 'hoverboarding';
       }, 320);
-    } else {
-      this.side = switchSide(this.side);
-      this.animation = 'gravity-switch';
-      feedback('flip');
+    } else if (action === 'jump') {
+      if (requestJump(this.motion)) this.animation = 'jumping';
+    } else if (action === 'duck') {
+      requestDuck(this.motion);
+      this.animation = 'ducking';
       window.setTimeout(() => {
         if (this.status === 'running') this.animation = 'hoverboarding';
-      }, 480);
+      }, 650);
     }
     this.screen.update(this.snapshot());
   }
@@ -145,21 +166,29 @@ export class Game {
     this.lastTime = time;
     if (!this.backgrounded) {
       if (this.status === 'running') {
-        this.distance += runSpeed(this.distance) * dt;
-        this.world.step(
-          dt,
-          runSpeed(this.distance),
-          this.lane,
-          this.side,
-          this.distance,
-          this.animation,
-          (kind) => {
-            if (kind === 'coin') {
-              this.runCoins++;
-              feedback('coin');
-            } else if (this.status === 'running') this.end();
-          },
-        );
+        this.accumulator += Math.min(dt, 0.1);
+        let steps = 0;
+        while (this.accumulator >= FIXED_STEP && steps < 6) {
+          advanceMotion(this.motion, FIXED_STEP);
+          this.distance = this.motion.distance;
+          this.lane = this.motion.lane;
+          this.side = this.motion.side;
+          this.world.step(
+            FIXED_STEP,
+            this.motion.forwardSpeed,
+            this.lane,
+            this.side,
+            this.distance,
+            this.animation,
+            this.motion,
+            (kind, itemLane) => {
+              if (kind === 'coin') { this.runCoins++; feedback('coin'); }
+              else if (kind === 'hazard' && collidesWithObstacle(0, itemLane, this.lane, this.motion.duckRemaining > 0, this.motion.verticalPosition > 0.15)) this.end();
+            },
+          );
+          this.accumulator -= FIXED_STEP;
+          steps++;
+        }
         this.screen.update(this.snapshot());
       }
       this.world.render(dt, this.status === 'menu', this.distance);

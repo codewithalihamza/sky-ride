@@ -1,12 +1,25 @@
 import * as THREE from 'three';
 import { smooth } from '../utils/math';
+import { MAX_SPEED, START_SPEED } from '../config/game';
+let smoothedSpeedRatio = 0;
+let shakeSeed = 0;
 export function updateCamera(
   camera: THREE.PerspectiveCamera,
   riderX: number,
   riderY: number,
   dt: number,
+  speed = START_SPEED,
+  elapsed = 0,
+  impact = 0,
 ): void {
-  camera.position.x = smooth(camera.position.x, riderX * 0.24, 2.5, dt);
-  camera.position.y = smooth(camera.position.y, riderY + 3.9, 2.6, dt);
-  camera.lookAt(riderX * 0.28, riderY + 0.35, -15);
+  const ratio = THREE.MathUtils.clamp((speed - START_SPEED) / (MAX_SPEED - START_SPEED), 0, 1);
+  smoothedSpeedRatio = smooth(smoothedSpeedRatio, ratio, 2.5, dt);
+  shakeSeed += dt;
+  const shake = impact * 0.12;
+  camera.fov = smooth(camera.fov, 57 + smoothedSpeedRatio * 7, 2.5, dt);
+  camera.updateProjectionMatrix();
+  camera.position.x = smooth(camera.position.x, riderX * 0.16 + Math.sin(shakeSeed * 31) * shake, 4, dt);
+  camera.position.y = smooth(camera.position.y, riderY + 4.1 + Math.sin(elapsed * 4.4) * 0.08 + Math.sin(shakeSeed * 27) * shake, 4, dt);
+  camera.position.z = smooth(camera.position.z, 11.8 - smoothedSpeedRatio * 0.9, 3, dt);
+  camera.lookAt(riderX * 0.2, riderY + 0.25, -19 - smoothedSpeedRatio * 2.5);
 }

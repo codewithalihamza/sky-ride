@@ -2,12 +2,18 @@ import { describe, expect, it } from 'vitest';
 import {
   canUnlock,
   collides,
+  collidesWithObstacle,
+  advanceMotion,
+  createMotionState,
   defaultProgress,
   nextLane,
+  requestDuck,
+  requestJump,
   runScore,
   runSpeed,
   switchSide,
   unlock,
+  FIXED_STEP,
 } from '../src/gameplay/rules';
 import { createSegmentPlan } from '../src/procedural/generator';
 
@@ -55,5 +61,33 @@ describe('run rules', () => {
     expect(plan.items.every((item) => item.lane >= -1 && item.lane <= 1)).toBe(
       true,
     );
+  });
+  it('moves smoothly and consistently at fixed simulation steps', () => {
+    const one = createMotionState();
+    const two = createMotionState();
+    one.lane = 1; two.lane = 1;
+    for (let i = 0; i < 60; i++) advanceMotion(one, FIXED_STEP);
+    for (let i = 0; i < 30; i++) { advanceMotion(two, FIXED_STEP * 2); }
+    expect(one.distance).toBeCloseTo(two.distance, 5);
+    expect(one.lanePosition).toBeCloseTo(two.lanePosition, 3);
+    expect(one.lanePosition).toBeGreaterThan(0.99);
+  });
+  it('supports one jump until landing and timed ducking', () => {
+    const state = createMotionState();
+    expect(requestJump(state)).toBe(true);
+    expect(requestJump(state)).toBe(false);
+    for (let i = 0; i < 60; i++) advanceMotion(state, FIXED_STEP);
+    expect(state.verticalPosition).toBe(0);
+    requestDuck(state);
+    expect(state.duckRemaining).toBeGreaterThan(0);
+    for (let i = 0; i < 45; i++) advanceMotion(state, FIXED_STEP);
+    expect(state.duckRemaining).toBe(0);
+  });
+  it('collides in the matching lane unless jumping or ducking', () => {
+    expect(collidesWithObstacle(0, 1, 1, false, false)).toBe(true);
+    expect(collidesWithObstacle(0, 1, 0, false, false)).toBe(false);
+    expect(collidesWithObstacle(0, 1, 1, false, true)).toBe(false);
+    expect(collidesWithObstacle(0, 1, 1, true, false)).toBe(false);
+    expect(collidesWithObstacle(2, 1, 1, false, false)).toBe(false);
   });
 });

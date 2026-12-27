@@ -1,5 +1,6 @@
 import { BOARD_COLORS, BOARD_COSTS, BOARD_NAMES } from '../config/game';
 import type { Snapshot } from '../types/game';
+import type { Action } from '../input/gestures';
 
 export class Screen {
   readonly root: HTMLElement;
@@ -12,10 +13,12 @@ export class Screen {
   onStart = (): void => undefined;
   onResume = (): void => undefined;
   onPause = (): void => undefined;
+  onGravity = (): void => undefined;
+  onAction: (action: Action) => void = () => undefined;
   onBoard: (index: number) => void = () => undefined;
   constructor(root: HTMLElement) {
     this.root = root;
-    root.innerHTML = `<div class="game-frame"><div class="world" id="world"></div><div class="vignette"></div><div class="topbar"><div class="brand">SKY <span>RIDE</span><small>RIDE THE SKY. DEFY GRAVITY.</small></div><button class="icon-btn" id="pause" aria-label="Pause game">Ⅱ</button></div><div class="hud" id="hud"><div class="hud-pill"><small>SCORE</small><strong id="score">0</strong></div><div class="hud-pill"><small>ORBS</small><strong id="coins">✦ 0</strong></div></div><div class="side-badge" id="side">↑ SKY SIDE</div><div class="bottom-hint" id="hint">SWIPE ◀ ▶ TO STEER <span>•</span> SWIPE ↑ ↓ TO FLIP</div><div class="panel" id="panel"></div></div>`;
+    root.innerHTML = `<div class="game-frame"><div class="world" id="world"></div><div class="vignette"></div><div class="topbar"><div class="brand">SKY <span>RIDE</span><small>RIDE THE SKY. DEFY GRAVITY.</small></div><button class="icon-btn" id="pause" aria-label="Pause game">Ⅱ</button></div><div class="hud" id="hud"><div class="hud-pill"><small>SCORE</small><strong id="score">0</strong></div><div class="hud-pill"><small>ORBS</small><strong id="coins">✦ 0</strong></div></div><div class="side-badge" id="side">↑ SKY SIDE</div><div class="touch-actions" id="touch-actions"><button id="jump" aria-label="Jump">↑<small>JUMP</small></button><button id="duck" aria-label="Duck">↓<small>DUCK</small></button><button id="gravity" aria-label="Switch gravity">↕<small>FLIP</small></button></div><div class="bottom-hint" id="hint">SWIPE ◀ ▶ TO STEER <span>•</span> ↑ JUMP <span>•</span> ↓ DUCK</div><div class="panel" id="panel"></div></div>`;
     this.hud = root.querySelector('#hud')!;
     this.panel = root.querySelector('#panel')!;
     this.score = root.querySelector('#score')!;
@@ -24,6 +27,9 @@ export class Screen {
     root
       .querySelector('#pause')!
       .addEventListener('click', () => this.onPause());
+    root.querySelector('#jump')!.addEventListener('click', () => this.onAction('jump'));
+    root.querySelector('#duck')!.addEventListener('pointerdown', () => this.onAction('duck'));
+    root.querySelector('#gravity')!.addEventListener('click', () => this.onGravity());
   }
   get worldElement(): HTMLElement {
     return this.root.querySelector('#world')!;
@@ -41,6 +47,7 @@ export class Screen {
     this.root
       .querySelector('#pause')!
       .classList.toggle('visible', snapshot.status === 'running');
+    this.root.querySelector('#touch-actions')!.classList.toggle('visible', snapshot.status === 'running');
     this.root
       .querySelector('#hint')!
       .classList.toggle('visible', snapshot.status === 'running');

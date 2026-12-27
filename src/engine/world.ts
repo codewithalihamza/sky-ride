@@ -12,6 +12,7 @@ import { trackCenterAt, trackHeightAt } from '../procedural/path';
 import { smooth } from '../utils/math';
 import type { RiderAnimation } from '../animations/motion';
 import { loadCharacterModel } from '../entities/model';
+import type { MotionState } from '../gameplay/rules';
 
 export class World {
   readonly renderer: THREE.WebGLRenderer;
@@ -104,7 +105,8 @@ export class World {
     side: Side,
     distance: number,
     action: RiderAnimation,
-    onItem: (kind: 'coin' | 'hazard') => void,
+    motion: MotionState,
+    onItem: (kind: 'coin' | 'hazard', itemLane: number) => void,
   ): void {
     this.elapsed += dt;
     for (const segment of this.segments) {
@@ -120,7 +122,7 @@ export class World {
         ) {
           item.data.hit = true;
           item.mesh.visible = false;
-          onItem(item.data.kind);
+          onItem(item.data.kind, item.data.lane);
         }
       }
     }
@@ -129,7 +131,9 @@ export class World {
       this.removeSegment(old);
       this.addSegment();
     }
-    const targetY = trackHeightAt(distance) + (side === 1 ? -0.05 : -2.66);
+    const jump = motion.verticalPosition;
+    const duck = motion.duckRemaining > 0;
+    const targetY = trackHeightAt(distance) + (side === 1 ? -0.05 : -2.66) + jump;
     animateRider(
       this.rig,
       trackCenterAt(distance) + lane * LANE_SPACING,
@@ -138,9 +142,9 @@ export class World {
       this.elapsed,
       dt,
       lane * LANE_SPACING + trackCenterAt(distance) - this.rider.position.x,
-      action,
+      duck ? 'ducking' : jump > 0.08 ? 'jumping' : action,
     );
-    updateCamera(this.camera, this.rider.position.x, this.rider.position.y, dt);
+    updateCamera(this.camera, this.rider.position.x, this.rider.position.y, dt, speed, this.elapsed);
     this.trail(this.rider.position.x, this.rider.position.y - side * 0.25, dt);
   }
   render(dt = 0, preview = false, distance = 0): void {
@@ -187,7 +191,7 @@ export class World {
         dt,
       );
       this.camera.lookAt(0, 0.7, -22);
-    } else this.camera.position.z = smooth(this.camera.position.z, 10, 2, dt);
+    }
     this.renderer.render(this.scene, this.camera);
   }
   destroy(): void {
