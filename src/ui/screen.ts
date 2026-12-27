@@ -32,6 +32,7 @@ export class Screen {
   private previewBoard = 0;
   private powerupMarkup = '';
   onPreviewBoard: (index: number) => void = () => undefined;
+  onNavigate: () => void = () => undefined;
   onStart = (): void => undefined;
   onResume = (): void => undefined;
   onPause = (): void => undefined;
@@ -67,6 +68,7 @@ export class Screen {
     parent.querySelector(selector)?.addEventListener('click', handler);
   }
   navigate(page: Page): void {
+    this.onNavigate();
     this.page = page;
     this.previewBoard = this.snapshot?.progress.board ?? 0;
     this.onPreviewBoard(this.previewBoard);
@@ -241,12 +243,12 @@ export class Screen {
           }),
       );
     } else if (this.page === 'settings') {
-      this.panel.innerHTML = `${header('SETTINGS')}<div class="content"><p class="eyebrow">MAKE IT YOUR RIDE</p>${(['sound', 'haptics', 'reducedMotion'] as const).map((key) => `<button class="setting" role="switch" aria-checked="${p[key]}" data-setting="${key}"><span>${{ sound: 'Sound effects', haptics: 'Haptic feedback', reducedMotion: 'Reduced motion' }[key]}</span><b>${p[key] ? 'ON' : 'OFF'}</b></button>`).join('')}<p class="muted">Saved on this device. No account. No connection required.</p>${s.status === 'menu' ? button('tutorial', 'Open interactive tutorial') : ''}</div>`;
+      this.panel.innerHTML = `${header('SETTINGS')}<div class="content"><p class="eyebrow">MAKE IT YOUR RIDE</p>${(['music', 'sound', 'haptics', 'reducedMotion'] as const).map((key) => `<button class="setting" role="switch" aria-checked="${p[key]}" data-setting="${key}"><span>${{ music: 'Background music', sound: 'Sound effects', haptics: 'Haptic feedback', reducedMotion: 'Reduced motion' }[key]}</span><b>${p[key] ? 'ON' : 'OFF'}</b></button>`).join('')}<p class="muted">Saved on this device. No account. No connection required.</p>${s.status === 'menu' ? button('tutorial', 'Open interactive tutorial') : ''}</div>`;
       this.panel.querySelectorAll<HTMLButtonElement>('[data-setting]').forEach(
         (b) =>
           (b.onclick = () => {
             const key = b.dataset.setting as
-              'sound' | 'haptics' | 'reducedMotion';
+              'sound' | 'music' | 'haptics' | 'reducedMotion';
             p[key] = !p[key];
             this.onChange();
             this.refresh();

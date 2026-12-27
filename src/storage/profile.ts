@@ -4,6 +4,7 @@ export interface Profile {
   character: number;
   environment: number;
   sound: boolean;
+  music: boolean;
   haptics: boolean;
   reducedMotion: boolean;
   runs: number;
@@ -21,6 +22,7 @@ export const freshProfile = (): Profile => ({
   character: 0,
   environment: 0,
   sound: true,
+  music: true,
   haptics: true,
   reducedMotion: false,
   runs: 0,

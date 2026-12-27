@@ -43,7 +43,13 @@ export function animateRider(
     8,
     dt,
   );
-  const leanTarget = THREE.MathUtils.clamp(-laneDelta * 0.15, -0.32, 0.32);
+  const turnLean =
+    action === 'lean-left' ? 0.12 : action === 'lean-right' ? -0.12 : 0;
+  const leanTarget = THREE.MathUtils.clamp(
+    -laneDelta * 0.15 + turnLean,
+    -0.38,
+    0.38,
+  );
   group.rotation.z = smooth(group.rotation.z, leanTarget, 7, dt);
   group.rotation.x = smooth(group.rotation.x, side === 1 ? 0 : Math.PI, 8, dt);
   const airborne =

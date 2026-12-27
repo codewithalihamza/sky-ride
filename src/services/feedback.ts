@@ -1,73 +1,143 @@
-import { Haptics, ImpactStyle } from '@capacitor/haptics';
 import { Howl } from 'howler';
-
-function tone(frequency: number): string {
-  const sampleRate = 11025;
-  const count = 2205;
-  const bytes = new Uint8Array(44 + count * 2);
-  const view = new DataView(bytes.buffer);
-  for (const [offset, value] of [
-    [0, 'RIFF'],
-    [8, 'WAVE'],
-    [12, 'fmt '],
-    [36, 'data'],
-  ] as const)
-    for (let i = 0; i < value.length; i++)
-      bytes[offset + i] = value.charCodeAt(i);
-  view.setUint32(4, 36 + count * 2, true);
-  view.setUint32(16, 16, true);
-  view.setUint16(20, 1, true);
-  view.setUint16(22, 1, true);
-  view.setUint32(24, sampleRate, true);
-  view.setUint32(28, sampleRate * 2, true);
-  view.setUint16(32, 2, true);
-  view.setUint16(34, 16, true);
-  view.setUint32(40, count * 2, true);
-  for (let i = 0; i < count; i++)
-    view.setInt16(
-      44 + i * 2,
-      Math.sin((i * frequency * Math.PI * 2) / sampleRate) *
-        Math.exp(-i / 620) *
-        10000,
-      true,
+import ambientUrl from '../assets/sky-ride-ambient.wav';
+import fxUrl from '../assets/sky-ride-fx.wav';
+import { Haptics, ImpactStyle } from '@capacitor/haptics';
+const music = new Howl({
+  src: [ambientUrl],
+  format: ['wav'],
+  loop: true,
+  volume: 0.23,
+  html5: false,
+  preload: true,
+});
+const effects = new Howl({
+  src: [fxUrl],
+  format: ['wav'],
+  volume: 0.6,
+  html5: false,
+  preload: true,
+  pool: 5,
+  sprite: {
+    coin: [0, 1050],
+    jump: [1200, 1050],
+    land: [2400, 1050],
+    gravity: [3600, 1150],
+    engine: [4900, 1100],
+    boost: [6100, 1100],
+    shield: [7300, 1200],
+    crash: [8600, 1400],
+  },
+});
+let soundEnabled = true,
+  musicEnabled = true,
+  hapticsEnabled = true,
+  started = false,
+  enginePlaying = false;
+const play = (id: string): void => {
+  if (soundEnabled)
+    effects.play(
+      id as
+        | 'coin'
+        | 'jump'
+        | 'land'
+        | 'gravity'
+        | 'engine'
+        | 'boost'
+        | 'shield'
+        | 'crash',
     );
-  let binary = '';
-  for (const byte of bytes) binary += String.fromCharCode(byte);
-  return `data:audio/wav;base64,${btoa(binary)}`;
-}
-const coin = new Howl({ src: [tone(880)], volume: 0.22 });
-const flip = new Howl({ src: [tone(420)], volume: 0.18 });
-const crash = new Howl({ src: [tone(110)], volume: 0.36 });
-const reward = new Howl({ src: [tone(1120)], volume: 0.24 });
-const impact = new Howl({ src: [tone(240)], volume: 0.2 });
-let soundEnabled = true;
-let hapticsEnabled = true;
+};
 export function configureFeedback(sound: boolean, haptics: boolean): void {
   soundEnabled = sound;
   hapticsEnabled = haptics;
+  effects.mute(!sound);
+}
+export function configureMusic(enabled: boolean): void {
+  musicEnabled = enabled;
+  if (enabled && started) {
+    music.play();
+    music.fade(0, 0.23, 650);
+  } else {
+    music.fade(music.volume(), 0, 300);
+    window.setTimeout(() => {
+      if (!musicEnabled) music.pause();
+    }, 330);
+  }
+}
+export function startAudio(): void {
+  started = true;
+  if (musicEnabled && !music.playing()) {
+    music.volume(0);
+    music.play();
+    music.fade(0, 0.23, 850);
+  }
+}
+export function resumeAudio(): void {
+  startAudio();
+}
+export function pauseAudio(): void {
+  music.pause();
+  effects.stop();
+  enginePlaying = false;
+}
+export function setGameplayAudio(active: boolean, speed: number): void {
+  void speed;
+  if (!active || !soundEnabled) {
+    if (enginePlaying) effects.stop();
+    enginePlaying = false;
+    return;
+  }
+  if (!enginePlaying) {
+    effects.play('engine');
+    enginePlaying = true;
+  }
 }
 export function feedback(
   kind:
-    'coin' | 'flip' | 'crash' | 'crystal' | 'powerup' | 'shield' | 'nearMiss',
+    | 'coin'
+    | 'flip'
+    | 'crash'
+    | 'crystal'
+    | 'powerup'
+    | 'shield'
+    | 'nearMiss'
+    | 'jump'
+    | 'land'
+    | 'speed'
+    | 'menu',
 ): void {
-  const sound =
-    kind === 'coin'
-      ? coin
-      : kind === 'flip'
-        ? flip
-        : kind === 'crash'
-          ? crash
-          : kind === 'nearMiss'
-            ? impact
-            : reward;
-  if (soundEnabled) sound.play();
-  if (hapticsEnabled)
-    void Haptics.impact({
-      style:
-        kind === 'crash'
-          ? ImpactStyle.Heavy
-          : kind === 'powerup' || kind === 'crystal'
-            ? ImpactStyle.Medium
-            : ImpactStyle.Light,
-    }).catch(() => undefined);
+  const audio: Record<typeof kind, string | undefined> = {
+    coin: 'coin',
+    flip: 'gravity',
+    crash: 'crash',
+    crystal: 'coin',
+    powerup: 'shield',
+    shield: 'shield',
+    nearMiss: undefined,
+    jump: 'jump',
+    land: 'land',
+    speed: 'boost',
+    menu: undefined,
+  };
+  if (audio[kind]) play(audio[kind]!);
+  if (!hapticsEnabled) return;
+  const style =
+    kind === 'crash'
+      ? ImpactStyle.Heavy
+      : kind === 'powerup' || kind === 'crystal'
+        ? ImpactStyle.Medium
+        : ImpactStyle.Light;
+  if (
+    [
+      'crash',
+      'coin',
+      'crystal',
+      'flip',
+      'powerup',
+      'shield',
+      'jump',
+      'land',
+    ].includes(kind)
+  )
+    void Haptics.impact({ style }).catch(() => undefined);
 }

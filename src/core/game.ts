@@ -7,7 +7,15 @@ import {
   recordRun,
   claimReward,
 } from '../storage/profile';
-import { configureFeedback, feedback } from '../services/feedback';
+import {
+  configureFeedback,
+  configureMusic,
+  startAudio,
+  pauseAudio,
+  resumeAudio,
+  setGameplayAudio,
+  feedback,
+} from '../services/feedback';
 import {
   nextLane,
   runScore,
@@ -59,6 +67,7 @@ export class Game {
   private accumulator = 0;
   private runCrystals = 0;
   private tutorialBusy = false;
+  private speedBoostActive = false;
   private readonly cinematicPreview = new URLSearchParams(
     window.location.search,
   ).has('preview');
@@ -78,6 +87,8 @@ export class Game {
     this.screen.onChange = () => {
       const p = this.screen.profile;
       configureFeedback(p.sound, p.haptics);
+      configureMusic(p.music);
+      configureMusic(p.music);
       this.world.configure(p.character, p.environment, p.reducedMotion);
       this.screen.root.classList.toggle('reduce-motion', p.reducedMotion);
       saveProfile(p);
@@ -106,9 +117,11 @@ export class Game {
     };
     this.screen.onEnd = () => this.end();
     this.screen.onStart = () => this.start();
+    this.screen.onNavigate = () => feedback('menu');
     this.screen.onResume = () => {
       if (this.status === 'over') this.status = 'menu';
       else this.status = 'running';
+      resumeAudio();
       this.screen.update(this.snapshot());
     };
     this.screen.onPause = () => this.pause();
@@ -163,6 +176,7 @@ export class Game {
     this.world.rider.rotation.y = 0;
     this.world.reset();
     this.status = 'running';
+    startAudio();
     this.lane = 0;
     this.side = 1;
     this.animation = 'hoverboarding';
@@ -180,6 +194,7 @@ export class Game {
   private pause(): void {
     if (this.status === 'running') {
       this.status = 'paused';
+      pauseAudio();
       this.screen.update(this.snapshot());
     }
   }
@@ -213,6 +228,7 @@ export class Game {
       if (!switchGravity(this.motion, zone, obstacles)) return;
       this.side = this.motion.side;
       this.animation = 'gravity-switch';
+      this.world.gravityBurst();
       feedback('flip');
       window.setTimeout(() => {
         if (this.status === 'running') this.animation = 'hoverboarding';
@@ -227,7 +243,10 @@ export class Game {
         if (this.status === 'running') this.animation = 'hoverboarding';
       }, 320);
     } else if (action === 'jump') {
-      if (requestJump(this.motion)) this.animation = 'jumping';
+      if (requestJump(this.motion)) {
+        this.animation = 'jumping';
+        feedback('jump');
+      }
     } else if (action === 'duck') {
       requestDuck(this.motion);
       this.animation = 'ducking';
@@ -242,6 +261,7 @@ export class Game {
     this.status = 'over';
     this.screen.page = 'home';
     this.animation = 'collision';
+    pauseAudio();
     const score =
       runScore(this.distance, this.runCoins) +
       this.motion.gravityBonus +
@@ -269,6 +289,7 @@ export class Game {
     this.lastTime = time;
     if (!this.backgrounded) {
       if (this.status === 'running') {
+        setGameplayAudio(true, runSpeed(this.distance));
         this.accumulator += Math.min(dt, 0.1);
         let steps = 0;
         while (
@@ -279,11 +300,16 @@ export class Game {
           this.powerups = advancePowerUps(this.powerups, FIXED_STEP);
           this.comboRemaining = Math.max(0, this.comboRemaining - FIXED_STEP);
           if (this.comboRemaining === 0) this.combo = 1;
+          const wasAirborne = this.motion.verticalPosition > 0;
           advanceMotion(
             this.motion,
             FIXED_STEP,
             this.powerups.speed > 0 ? 1.35 : 1,
           );
+          if (wasAirborne && this.motion.verticalPosition === 0) {
+            this.world.landingBurst();
+            feedback('land');
+          }
           this.distance = this.motion.distance;
           this.lane = this.motion.lane;
           this.side = this.motion.side;
@@ -345,9 +371,13 @@ export class Game {
               }
             },
           );
+          const boostNow = this.powerups.speed > 0;
+          if (boostNow && !this.speedBoostActive) feedback('speed');
+          this.speedBoostActive = boostNow;
           this.accumulator -= FIXED_STEP;
           steps++;
         }
+        this.world.shieldActive = this.powerups.shield > 0;
         this.screen.update(this.snapshot());
         this.screen.setPowerups(this.powerups, this.combo);
         const { zone, obstacles } = this.world.getGravityWindow(
@@ -367,6 +397,7 @@ export class Game {
           this.side,
         );
       }
+      if (this.status !== 'running') setGameplayAudio(false, 0);
       if (
         this.status === 'running' ||
         (this.status === 'menu' &&

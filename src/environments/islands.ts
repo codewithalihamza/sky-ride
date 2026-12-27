@@ -211,7 +211,7 @@ function island(
 
 export function createIslands(
   parent: THREE.Group,
-): (time: number, distance: number) => void {
+): (time: number, distance: number, animate?: boolean) => void {
   const locations: [number, number, number, number, boolean][] = [
     [-7.7, -3.8, -25, 3.0, true],
     [8.1, -4.2, -30, 3.3, true],
@@ -236,8 +236,8 @@ export function createIslands(
     z,
     group: island(parent, x, y, z, radius, i, water),
   }));
-  return (time, distance) => {
-    waterMat.uniforms.uTime.value = time;
+  return (time, distance, animate = true) => {
+    if (animate) waterMat.uniforms.uTime.value = time;
     for (const entry of islands) {
       const position = entry.z + distance * 0.58 + 140;
       entry.group.position.z = (((position % 160) + 160) % 160) - 140;

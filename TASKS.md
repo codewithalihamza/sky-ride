@@ -70,3 +70,16 @@
 - [ ] Verify native Android hardware back-button events, haptics, display cutouts and midrange-device frame rate on a physical device.
 
 Validation notes: browser WebGL tests run with `npm run test:e2e -- --workers=1`; concurrent GPU contexts produced shader validation errors on this host, while the serial suite passed. Vite still reports its large main-bundle advisory (approximately 769 kB uncompressed). The game remains fully offline; daily challenges use the device's local calendar. Rider choices are Zephyr suit finishes, and environment choices are Cloud Kingdom atmosphere variants.
+
+## Audio and effects polish
+
+- [x] Generate and bundle an original 32-second instrumental menu / gameplay loop and an original separated gameplay sound-effects pack as local WAV files in `src/assets`; load with Howler.js sprites and no runtime URLs.
+- [x] Add independent background music, effects, haptics and reduced-motion preferences, stored with the offline profile.
+- [x] Wire coin, jump, landing, gravity, engine, boost, shield, collision, pickup, menu and game-over feedback; Haptics uses Capacitor on supported devices.
+- [x] Pause effect playback and music on pause, app background and game over; resume music only after explicit continue or a fresh ride.
+- [x] Pool hoverboard trail meshes and particle instances; add instanced speed lines, landing ring, gravity ring and shield aura.
+- [x] Honour reduced motion for rider / environment animation and transient effects; keep gameplay functional.
+- [x] Verify ESLint, 23 Vitest tests, TypeScript / Vite build and 7 serial Playwright tests. Confirm no HTML5 audio pool warnings in the final browser run.
+- [ ] Physical Android listening, haptics and frame-rate validation remains device dependent.
+
+Audio provenance: `sky-ride-ambient.wav` (original instrumental game cue) and `sky-ride-fx.wav` (original game sound-design cue pack) were generated for this project using the OpenAI Sound plugin. Project-created recordings; no third-party samples. The `music` Howler sprite is authored from the 32-second cue; effect sprite cue starts / durations are documented in `src/services/feedback.ts`.

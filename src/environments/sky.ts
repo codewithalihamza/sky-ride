@@ -8,6 +8,7 @@ import { mat, mesh } from '../rendering/materials';
 export interface SkyEnvironment {
   group: THREE.Group;
   update: (time: number, distance: number) => void;
+  setMotion: (enabled: boolean) => void;
 }
 
 function createGradient(scene: THREE.Scene): void {
@@ -100,12 +101,18 @@ export function createSky(scene: THREE.Scene): SkyEnvironment {
   const updateIslands = createIslands(group);
   const updateTraffic = createTraffic(group);
   createBridges(group);
+  let motionEnabled = true;
   return {
     group,
+    setMotion: (enabled) => {
+      motionEnabled = enabled;
+    },
     update: (time, distance) => {
-      updateClouds(time);
-      updateIslands(time, distance);
-      updateTraffic(time);
+      if (motionEnabled) {
+        updateClouds(time);
+        updateIslands(time, distance, motionEnabled);
+        updateTraffic(time);
+      }
     },
   };
 }

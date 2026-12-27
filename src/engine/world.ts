@@ -36,6 +36,10 @@ export class World {
   ) => void;
   private readonly sky: SkyEnvironment;
   previewMode: 'rider' | 'board' = 'rider';
+  shieldActive = false;
+  private effectsEnabled = true;
+  private readonly energyRing: THREE.Mesh;
+  private readonly speedLines: THREE.InstancedMesh;
   previewRotation = 0;
   private practiceAction: RiderAnimation = 'hoverboarding';
   private practiceUntil = 0;
@@ -68,6 +72,32 @@ export class World {
     this.rig = rider;
     this.rider = rider.group;
     this.rider.position.y = -0.05;
+    this.energyRing = new THREE.Mesh(
+      new THREE.TorusGeometry(1.25, 0.035, 8, 48),
+      new THREE.MeshBasicMaterial({
+        color: 0x54fff0,
+        transparent: true,
+        opacity: 0.72,
+        depthWrite: false,
+      }),
+    );
+    this.energyRing.visible = false;
+    this.scene.add(this.energyRing);
+    this.speedLines = new THREE.InstancedMesh(
+      new THREE.BoxGeometry(0.018, 0.018, 1),
+      new THREE.MeshBasicMaterial({
+        color: 0xb7fff8,
+        transparent: true,
+        opacity: 0.24,
+        depthWrite: false,
+      }),
+      28,
+    );
+    this.speedLines.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    this.scene.add(this.speedLines);
+    this.landRing.rotation.x = -Math.PI / 2;
+    this.landRing.visible = false;
+    this.scene.add(this.landRing);
     this.scene.add(this.rider);
     void loadCharacterModel().then((loaded) => {
       if (!loaded) return;
@@ -101,6 +131,8 @@ export class World {
   configure(character: number, environment: number, reduced: boolean): void {
     this.reducedMotion =
       reduced || window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    this.effectsEnabled = !this.reducedMotion;
+    this.sky.setMotion(this.effectsEnabled);
     this.rider.traverse((object) => {
       if (
         object instanceof THREE.Mesh &&
@@ -146,6 +178,28 @@ export class World {
               : 'lean-right';
     this.practiceUntil = this.ambienceTime + 0.65;
   }
+  landingBurst(): void {
+    if (!this.effectsEnabled) return;
+    this.bursts(this.rider.position.x, this.rider.position.y - 0.3, 0, 0, -1);
+    this.landPulse = 0.3;
+  }
+  gravityBurst(): void {
+    if (!this.effectsEnabled) return;
+    this.bursts(this.rider.position.x, this.rider.position.y + 0.8, 0, 1, -1);
+    this.ringPulse = 0.42;
+  }
+  private ringPulse = 0;
+  private readonly landRing = new THREE.Mesh(
+    new THREE.RingGeometry(0.22, 0.34, 24),
+    new THREE.MeshBasicMaterial({
+      color: 0x71fff1,
+      transparent: true,
+      opacity: 0.58,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    }),
+  );
+  private landPulse = 0;
   getGravityWindow(
     distance: number,
     lane: number,
@@ -236,6 +290,7 @@ export class World {
     onItem: (item: TrackItem, nearMiss: boolean) => void,
   ): void {
     this.elapsed += dt;
+    this.shieldActive = powerups.shield > 0;
     this.bursts(0, 0, 0, 0, dt);
     for (const segment of this.segments) {
       segment.group.position.z += speed * dt;
@@ -335,6 +390,37 @@ export class World {
         (desiredRoll - this.gravityRoll) * (1 - Math.exp(-5 * dt));
     this.camera.rotateZ(this.gravityRoll);
     this.trail(this.rider.position.x, this.rider.position.y - side * 0.25, dt);
+    if (this.landPulse > 0) this.landPulse = Math.max(0, this.landPulse - dt);
+    this.landRing.visible = this.effectsEnabled && this.landPulse > 0;
+    this.landRing.position.set(
+      this.rider.position.x,
+      trackHeightAt(distance) + 0.08,
+      0,
+    );
+    this.landRing.scale.setScalar(1 + (0.3 - this.landPulse) * 3);
+    if (this.ringPulse > 0) this.ringPulse = Math.max(0, this.ringPulse - dt);
+    this.energyRing.visible =
+      this.effectsEnabled && (this.shieldActive || this.ringPulse > 0);
+    this.energyRing.position.copy(this.rider.position);
+    this.energyRing.position.y += 1.35;
+    this.energyRing.scale.setScalar(
+      this.shieldActive ? 1 : 0.7 + (0.42 - this.ringPulse) * 2.2,
+    );
+    if (this.effectsEnabled && speed > 20) {
+      const dummy = new THREE.Object3D();
+      for (let i = 0; i < 28; i++) {
+        dummy.position.set(
+          (((i * 17) % 23) - 11) * 0.7,
+          (((i * 13) % 17) - 8) * 0.55,
+          -3 - (i % 7) * 2,
+        );
+        dummy.scale.set(1, 1, 0.5 + (speed - 20) * 0.12);
+        dummy.updateMatrix();
+        this.speedLines.setMatrixAt(i, dummy.matrix);
+      }
+      this.speedLines.visible = true;
+      this.speedLines.instanceMatrix.needsUpdate = true;
+    } else this.speedLines.visible = false;
   }
   render(dt = 0, preview = false, distance = 0): void {
     this.resize();
@@ -413,6 +499,12 @@ export class World {
   destroy(): void {
     window.removeEventListener('resize', this.resize);
     this.renderer.dispose();
+    this.landRing.geometry.dispose();
+    (this.landRing.material as THREE.Material).dispose();
+    this.energyRing.geometry.dispose();
+    (this.energyRing.material as THREE.Material).dispose();
+    this.speedLines.geometry.dispose();
+    (this.speedLines.material as THREE.Material).dispose();
     this.renderer.domElement.remove();
   }
 }
