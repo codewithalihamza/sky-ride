@@ -106,7 +106,7 @@ function boardGeometry(): THREE.BufferGeometry {
 
 function makeSweptHair(parent: THREE.Group, blue: THREE.Material): THREE.Group {
   const hair = new THREE.Group();
-  hair.position.set(0, 2.58, -0.015);
+  hair.position.set(0, 0.22, -0.015);
   parent.add(hair);
   ellipsoid(
     hair,

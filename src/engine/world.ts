@@ -27,8 +27,21 @@ export class World {
   readonly rider: THREE.Group;
   private readonly rig: RiderRig;
   private readonly trail: (x: number, y: number, dt: number) => void;
-  private readonly bursts: (x: number, y: number, z: number, color: number, dt: number) => void;
+  private readonly bursts: (
+    x: number,
+    y: number,
+    z: number,
+    color: number,
+    dt: number,
+  ) => void;
   private readonly sky: SkyEnvironment;
+  previewMode: 'rider' | 'board' = 'rider';
+  previewRotation = 0;
+  private practiceAction: RiderAnimation = 'hoverboarding';
+  private practiceUntil = 0;
+  private readonly cinematic = new URLSearchParams(window.location.search).has(
+    'preview',
+  );
   private nextIndex = 0;
   private elapsed = 0;
   private ambienceTime = 0;
@@ -85,6 +98,54 @@ export class World {
   setBoard(color: number): void {
     (this.rig.board.material as THREE.MeshStandardMaterial).color.setHex(color);
   }
+  configure(character: number, environment: number, reduced: boolean): void {
+    this.reducedMotion =
+      reduced || window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    this.rider.traverse((object) => {
+      if (
+        object instanceof THREE.Mesh &&
+        object.material instanceof THREE.MeshPhysicalMaterial &&
+        object.material.clearcoat === 0.7
+      )
+        object.material.color.setHex(
+          [0x151d2e, 0xc75116, 0x632ab1][character] ?? 0x151d2e,
+        );
+    });
+    this.scene.traverse((object) => {
+      if (object instanceof THREE.DirectionalLight && object.castShadow)
+        object.color.setHex(
+          [0xffdfa8, 0xff8b50, 0x9f91ff][environment] ?? 0xffdfa8,
+        );
+      if (
+        object instanceof THREE.Mesh &&
+        object.material instanceof THREE.ShaderMaterial &&
+        object.material.uniforms.skyTint
+      )
+        object.material.uniforms.skyTint.value.set(
+          ...([
+            [1, 1, 1],
+            [1.2, 0.72, 0.65],
+            [0.65, 0.55, 1.1],
+          ][environment] ?? [1, 1, 1]),
+        );
+    });
+  }
+  showRider(): void {
+    for (const child of this.rider.children) child.visible = true;
+  }
+  practice(action: string): void {
+    this.practiceAction =
+      action === 'jump'
+        ? 'jumping'
+        : action === 'duck'
+          ? 'ducking'
+          : action === 'gravity'
+            ? 'gravity-switch'
+            : action === 'left'
+              ? 'lean-left'
+              : 'lean-right';
+    this.practiceUntil = this.ambienceTime + 0.65;
+  }
   getGravityWindow(
     distance: number,
     lane: number,
@@ -129,6 +190,7 @@ export class World {
     this.generator = new TrackGenerator(0x5a17c0de);
     this.nextIndex = 0;
     this.elapsed = 0;
+    this.rider.scale.setScalar(1);
     this.rider.position.set(0, trackHeightAt(0) - 0.05, 0);
     this.rider.rotation.set(0, 0, 0);
     for (let i = 0; i < 18; i++) this.addSegment();
@@ -190,23 +252,52 @@ export class World {
         if (item.data.hit) continue;
         const z = segment.group.position.z + item.data.z;
         item.mesh.rotation.y += dt * (item.data.kind === 'hazard' ? 1.7 : 2.3);
-        if (item.data.obstacle === 'rotating-gate') item.mesh.rotation.z += dt * 1.8;
-        if (item.data.obstacle === 'floating-rock') item.mesh.rotation.x += dt * 0.45;
-        if (item.mesh.userData.sway) item.mesh.position.x = Math.sin(this.elapsed * 2.1 + item.data.z) * 0.18;
+        if (item.data.obstacle === 'rotating-gate')
+          item.mesh.rotation.z += dt * 1.8;
+        if (item.data.obstacle === 'floating-rock')
+          item.mesh.rotation.x += dt * 0.45;
+        if (item.mesh.userData.sway)
+          item.mesh.position.x =
+            Math.sin(this.elapsed * 2.1 + item.data.z) * 0.18;
         const sameSide = item.data.side === side;
-        const magnetized = powerups.magnet > 0 && item.data.kind !== 'hazard' && Math.abs(z) < 2.4 && Math.abs(item.data.lane - lane) <= 1;
-        if (sameSide && item.data.kind !== 'hazard' && (magnetized || (Math.abs(z) < 0.8 && item.data.lane === lane))) {
+        const magnetized =
+          powerups.magnet > 0 &&
+          item.data.kind !== 'hazard' &&
+          Math.abs(z) < 2.4 &&
+          Math.abs(item.data.lane - lane) <= 1;
+        if (
+          sameSide &&
+          item.data.kind !== 'hazard' &&
+          (magnetized || (Math.abs(z) < 0.8 && item.data.lane === lane))
+        ) {
           item.data.hit = true;
           item.mesh.visible = false;
           const position = item.mesh.getWorldPosition(new THREE.Vector3());
-          this.bursts(position.x, position.y, position.z, item.data.kind === 'coin' ? 0 : item.data.kind === 'crystal' ? 1 : 2, -1);
+          this.bursts(
+            position.x,
+            position.y,
+            position.z,
+            item.data.kind === 'coin'
+              ? 0
+              : item.data.kind === 'crystal'
+                ? 1
+                : 2,
+            -1,
+          );
           onItem(item.data, false);
-        } else if (item.data.kind === 'hazard' && sameSide && Math.abs(z) < 0.8) {
+        } else if (
+          item.data.kind === 'hazard' &&
+          sameSide &&
+          Math.abs(z) < 0.8
+        ) {
           item.data.hit = true;
           item.mesh.visible = false;
           const position = item.mesh.getWorldPosition(new THREE.Vector3());
           this.bursts(position.x, position.y, position.z, 3, -1);
-          onItem(item.data, item.data.lane !== lane && Math.abs(item.data.lane - lane) === 1);
+          onItem(
+            item.data,
+            item.data.lane !== lane && Math.abs(item.data.lane - lane) === 1,
+          );
         }
       }
     }
@@ -247,7 +338,8 @@ export class World {
   }
   render(dt = 0, preview = false, distance = 0): void {
     this.resize();
-    this.ambienceTime += dt;
+    if (!this.reducedMotion || this.ambienceTime < this.practiceUntil)
+      this.ambienceTime += dt;
     this.sky.update(this.ambienceTime, distance);
     if (preview) {
       animateRider(
@@ -258,7 +350,9 @@ export class World {
         this.ambienceTime,
         dt,
         0,
-        'hoverboarding',
+        this.ambienceTime < this.practiceUntil
+          ? this.practiceAction
+          : 'hoverboarding',
       );
       this.rig.group.position.y =
         0.1 + Math.sin(this.ambienceTime * 1.25) * 0.12;
@@ -289,6 +383,30 @@ export class World {
         dt,
       );
       this.camera.lookAt(0, 0.7, -22);
+      if (!this.cinematic) {
+        for (const child of this.rider.children)
+          child.visible =
+            this.previewMode !== 'board' || child === this.rig.boardRoot;
+        this.rider.rotation.y =
+          this.previewRotation +
+          (this.reducedMotion
+            ? 0.25
+            : Math.sin(this.ambienceTime * 0.3) * 0.2 + 0.25);
+        this.camera.position.set(
+          0,
+          this.previewMode === 'board' ? 2.4 : 3.2,
+          this.previewMode === 'board' ? 5.4 : 8.6,
+        );
+        this.camera.lookAt(0, this.previewMode === 'board' ? 0 : 1.6, 0);
+        if (this.ambienceTime < this.practiceUntil) {
+          if (this.practiceAction === 'gravity-switch')
+            this.rider.rotation.z = Math.PI;
+          if (this.practiceAction === 'jumping') this.rider.position.y += 0.7;
+          if (this.practiceAction === 'ducking') this.rider.scale.y = 0.7;
+          if (this.practiceAction === 'lean-left') this.rider.position.x = -1;
+          if (this.practiceAction === 'lean-right') this.rider.position.x = 1;
+        } else this.rider.scale.y = 1;
+      }
     }
     this.renderer.render(this.scene, this.camera);
   }

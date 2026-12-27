@@ -1,7 +1,13 @@
 import { App } from '@capacitor/app';
 import { BOARD_COLORS } from '../config/game';
 import { World } from '../engine/world';
-import { feedback } from '../services/feedback';
+import {
+  loadProfile,
+  saveProfile,
+  recordRun,
+  claimReward,
+} from '../storage/profile';
+import { configureFeedback, feedback } from '../services/feedback';
 import {
   nextLane,
   runScore,
@@ -23,7 +29,13 @@ import {
 } from '../gameplay/rules';
 import { bindInput, type Action } from '../input/gestures';
 import { loadProgress, saveProgress } from '../storage/progress';
-import type { PowerUpTimers, Progress, RunStatus, Side, Snapshot } from '../types/game';
+import type {
+  PowerUpTimers,
+  Progress,
+  RunStatus,
+  Side,
+  Snapshot,
+} from '../types/game';
 import { Screen } from '../ui/screen';
 import type { RiderAnimation } from '../animations/motion';
 
@@ -45,6 +57,8 @@ export class Game {
   private combo = 1;
   private comboRemaining = 0;
   private accumulator = 0;
+  private runCrystals = 0;
+  private tutorialBusy = false;
   private readonly cinematicPreview = new URLSearchParams(
     window.location.search,
   ).has('preview');
@@ -53,6 +67,7 @@ export class Game {
   }
   async init(): Promise<void> {
     this.progress = await loadProgress();
+    this.screen.profile = await loadProfile();
     this.world = new World(this.screen.worldElement, this.progress.board);
     if (this.cinematicPreview) {
       this.screen.root.classList.add('cinematic-preview');
@@ -60,6 +75,36 @@ export class Game {
         if (this.status === 'menu') this.start();
       });
     }
+    this.screen.onChange = () => {
+      const p = this.screen.profile;
+      configureFeedback(p.sound, p.haptics);
+      this.world.configure(p.character, p.environment, p.reducedMotion);
+      this.screen.root.classList.toggle('reduce-motion', p.reducedMotion);
+      saveProfile(p);
+    };
+    this.screen.onChange();
+    this.screen.onPage = (page) => {
+      this.world.previewMode = page === 'boards' ? 'board' : 'rider';
+      if (page === 'tutorial') this.world.reset();
+    };
+    this.screen.onPreviewBoard = (index) =>
+      this.world.setBoard(BOARD_COLORS[index]);
+    this.screen.onRotate = (amount) => {
+      this.world.previewRotation += amount;
+    };
+    this.screen.onClaim = (id) => {
+      if (claimReward(this.screen.profile, id))
+        saveProfile(this.screen.profile);
+    };
+    this.screen.onHome = () => {
+      this.status = 'menu';
+      this.distance = 0;
+      this.world.reset();
+      this.screen.page = 'home';
+      this.world.previewMode = 'rider';
+      this.screen.update(this.snapshot());
+    };
+    this.screen.onEnd = () => this.end();
     this.screen.onStart = () => this.start();
     this.screen.onResume = () => {
       if (this.status === 'over') this.status = 'menu';
@@ -75,9 +120,10 @@ export class Game {
       else this.progress = unlock(this.progress, index);
       this.world.setBoard(BOARD_COLORS[this.progress.board]);
       void saveProgress(this.progress);
-      this.screen.refresh();
       this.screen.update(this.snapshot());
+      this.screen.refresh();
     };
+    void App.addListener('backButton', () => this.screen.back());
     bindInput(this.screen.worldElement, (action) => this.handle(action));
     document.addEventListener('visibilitychange', () => {
       this.backgrounded = document.hidden;
@@ -90,13 +136,17 @@ export class Game {
       else this.lastTime = performance.now();
     });
     this.screen.update(this.snapshot());
+    this.screen.ready();
     requestAnimationFrame(this.frame);
   }
   private snapshot(): Snapshot {
     return {
       status: this.status,
       distance: this.distance,
-      score: runScore(this.distance, this.runCoins) + this.motion.gravityBonus + this.bonusScore,
+      score:
+        runScore(this.distance, this.runCoins) +
+        this.motion.gravityBonus +
+        this.bonusScore,
       runCoins: this.runCoins,
       lane: this.lane,
       side: this.side,
@@ -106,6 +156,10 @@ export class Game {
   }
   private start(): void {
     this.screen.root.classList.remove('cinematic-preview');
+    this.world.previewMode = 'rider';
+    this.world.setBoard(BOARD_COLORS[this.progress.board]);
+    this.world.showRider();
+    this.screen.page = 'home';
     this.world.rider.rotation.y = 0;
     this.world.reset();
     this.status = 'running';
@@ -114,6 +168,7 @@ export class Game {
     this.animation = 'hoverboarding';
     this.distance = 0;
     this.runCoins = 0;
+    this.runCrystals = 0;
     this.motion = createMotionState();
     this.powerups = createPowerUpTimers();
     this.bonusScore = 0;
@@ -130,10 +185,22 @@ export class Game {
   }
   private handle(action: Action): void {
     if (action === 'pause') {
-      if (this.status === 'paused') {
-        this.status = 'running';
-        this.screen.update(this.snapshot());
-      } else this.pause();
+      this.screen.back();
+      return;
+    }
+    if (this.screen.page === 'tutorial') {
+      const expected: Action[] = ['left', 'right', 'jump', 'duck', 'gravity'];
+      if (this.tutorialBusy || action !== expected[this.screen.tutorialStep])
+        return;
+      this.tutorialBusy = true;
+      this.world.practice(action);
+      window.setTimeout(() => {
+        this.tutorialBusy = false;
+        if (this.screen.page === 'tutorial') {
+          this.screen.tutorialStep++;
+          this.screen.refresh();
+        }
+      }, 650);
       return;
     }
     if (this.status !== 'running') return;
@@ -171,9 +238,23 @@ export class Game {
     this.screen.update(this.snapshot());
   }
   private end(): void {
+    if (this.status !== 'running' && this.status !== 'paused') return;
     this.status = 'over';
+    this.screen.page = 'home';
     this.animation = 'collision';
-    const score = runScore(this.distance, this.runCoins) + this.motion.gravityBonus + this.bonusScore;
+    const score =
+      runScore(this.distance, this.runCoins) +
+      this.motion.gravityBonus +
+      this.bonusScore;
+    this.screen.newRecord = score > this.progress.best;
+    recordRun(
+      this.screen.profile,
+      this.distance,
+      this.runCoins,
+      this.runCrystals,
+      score,
+    );
+    saveProfile(this.screen.profile);
     this.progress = {
       ...this.progress,
       best: Math.max(this.progress.best, score),
@@ -190,11 +271,19 @@ export class Game {
       if (this.status === 'running') {
         this.accumulator += Math.min(dt, 0.1);
         let steps = 0;
-        while (this.accumulator >= FIXED_STEP && steps < 6) {
+        while (
+          this.status === 'running' &&
+          this.accumulator >= FIXED_STEP &&
+          steps < 6
+        ) {
           this.powerups = advancePowerUps(this.powerups, FIXED_STEP);
           this.comboRemaining = Math.max(0, this.comboRemaining - FIXED_STEP);
           if (this.comboRemaining === 0) this.combo = 1;
-          advanceMotion(this.motion, FIXED_STEP, this.powerups.speed > 0 ? 1.35 : 1);
+          advanceMotion(
+            this.motion,
+            FIXED_STEP,
+            this.powerups.speed > 0 ? 1.35 : 1,
+          );
           this.distance = this.motion.distance;
           this.lane = this.motion.lane;
           this.side = this.motion.side;
@@ -208,10 +297,18 @@ export class Game {
             this.motion,
             this.powerups,
             (item, nearMiss) => {
+              if (this.status !== 'running') return;
+              if (item.kind === 'crystal') this.runCrystals++;
               if (item.kind === 'coin' || item.kind === 'crystal') {
                 const value = item.kind === 'crystal' ? (item.value ?? 5) : 1;
                 this.runCoins += value;
-                this.bonusScore += scoreWithCombo(value * 25, this.combo, this.powerups['double-score'] > 0) - value * 25;
+                this.bonusScore +=
+                  scoreWithCombo(
+                    value * 25,
+                    this.combo,
+                    this.powerups['double-score'] > 0,
+                  ) -
+                  value * 25;
                 this.combo = Math.min(8, this.combo + 1);
                 this.comboRemaining = 2.8;
                 feedback(item.kind === 'crystal' ? 'crystal' : 'coin');
@@ -219,14 +316,28 @@ export class Game {
                 this.powerups = collectPowerUp(this.powerups, item.powerUp);
                 feedback('powerup');
               } else if (item.kind === 'hazard') {
-                const collision = collidesWithObstacle(0, item.lane, this.lane, this.motion.duckRemaining > 0, this.motion.verticalPosition > 0.15, 0.55, item.obstacle);
+                const collision = collidesWithObstacle(
+                  0,
+                  item.lane,
+                  this.lane,
+                  this.motion.duckRemaining > 0,
+                  this.motion.verticalPosition > 0.15,
+                  0.55,
+                  item.obstacle,
+                );
                 if (collision) {
                   const shield = consumeShield(this.powerups);
                   this.powerups = shield.timers;
-                  if (shield.blocked) { this.bonusScore += 100; feedback('shield'); }
-                  else this.end();
+                  if (shield.blocked) {
+                    this.bonusScore += 100;
+                    feedback('shield');
+                  } else this.end();
                 } else if (nearMiss) {
-                  this.bonusScore += scoreWithCombo(40, this.combo, this.powerups['double-score'] > 0);
+                  this.bonusScore += scoreWithCombo(
+                    40,
+                    this.combo,
+                    this.powerups['double-score'] > 0,
+                  );
                   this.combo = Math.min(8, this.combo + 1);
                   this.comboRemaining = 2.8;
                   feedback('nearMiss');
@@ -256,7 +367,14 @@ export class Game {
           this.side,
         );
       }
-      this.world.render(dt, this.status === 'menu', this.distance);
+      if (
+        this.status === 'running' ||
+        (this.status === 'menu' &&
+          ['home', 'characters', 'boards', 'environments', 'tutorial'].includes(
+            this.screen.page,
+          ))
+      )
+        this.world.render(dt, this.status === 'menu', this.distance);
     }
     requestAnimationFrame(this.frame);
   };

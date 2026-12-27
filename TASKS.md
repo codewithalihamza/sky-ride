@@ -51,3 +51,22 @@
 - [x] Add coin, distance, gravity, near-miss, and combo scoring plus HUD power-up timers.
 - [x] Add sound and haptic hooks for pickups, crystals, shield saves, near misses, and power-ups.
 - [x] Test obstacle profiles, pickup timer refresh/expiry, shield consumption, magnet reach, and score multipliers.
+
+## Complete mobile interface
+
+- [x] Add animated branded splash and a portrait main menu with a live Zephyr / Cloud Kingdom scene and coin / crystal balances.
+- [x] Add rotatable Three.js rider and hoverboard previews using the existing renderer; include three Zephyr suit finishes and preview locked boards before spending earned coins.
+- [x] Add Cloud Kingdom environment selection with daylight, sunset and twilight shader / lighting treatments.
+- [x] Add compact score, distance, coins, power-up, gravity status and touch-control HUD.
+- [x] Add pause, settings, resume, restart, end-run and home navigation, final results and new-record animation.
+- [x] Add persisted sound, haptics and reduced-motion settings; bundle the licensed Oxanium font locally.
+- [x] Add local achievements, daily challenges with once-only crystal claims, cumulative statistics and top-five personal scores.
+- [x] Add five-step interactive 3D practice tutorial with touch buttons and keyboard controls.
+- [x] Add safe-area layout, 48px minimum touch targets, focus indicators, reduced-motion transitions and Capacitor Android back-button routing.
+- [x] Reuse one canvas and one animation loop; stop scene rendering on pause, results, information screens and app backgrounding.
+- [x] Correct the existing hair offset for the close-up rider preview and preserve source geometry.
+- [x] Verify ESLint, 23 Vitest tests, TypeScript / Vite production build, and 7 serial Chrome Playwright tests covering all screens, navigation, purchases, persistence, tutorial, pause/resume/restart and backgrounding.
+- [x] Inspect interface screenshots in `docs/screenshots/interface-home.png`, `interface-garage.png` and `interface-results.png`.
+- [ ] Verify native Android hardware back-button events, haptics, display cutouts and midrange-device frame rate on a physical device.
+
+Validation notes: browser WebGL tests run with `npm run test:e2e -- --workers=1`; concurrent GPU contexts produced shader validation errors on this host, while the serial suite passed. Vite still reports its large main-bundle advisory (approximately 769 kB uncompressed). The game remains fully offline; daily challenges use the device's local calendar. Rider choices are Zephyr suit finishes, and environment choices are Cloud Kingdom atmosphere variants.

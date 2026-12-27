@@ -14,19 +14,20 @@ function createGradient(scene: THREE.Scene): void {
   const sky = new THREE.Mesh(
     new THREE.SphereGeometry(250, 24, 12),
     new THREE.ShaderMaterial({
+      uniforms: { skyTint: { value: new THREE.Vector3(1, 1, 1) } },
       side: THREE.BackSide,
       depthWrite: false,
       fog: false,
       vertexShader:
         'varying vec3 vPos;void main(){vPos=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);}',
-      fragmentShader: `varying vec3 vPos;
+      fragmentShader: `uniform vec3 skyTint; varying vec3 vPos;
       void main(){float h=normalize(vPos).y;
       vec3 warm=vec3(.93,.85,.69),horizon=vec3(.42,.72,.82),top=vec3(.13,.40,.65);
       vec3 c=mix(warm,horizon,smoothstep(-.24,.07,h));
       c=mix(c,top,smoothstep(.015,.54,h));
       float sun=pow(max(0.,dot(normalize(vPos),normalize(vec3(-.45,.34,-.8)))),26.);
       c+=vec3(1.,.73,.4)*sun*.34;
-      gl_FragColor=vec4(c,1.);}`,
+      gl_FragColor=vec4(c*skyTint,1.);}`,
     }),
   );
   sky.frustumCulled = false;

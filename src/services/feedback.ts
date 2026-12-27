@@ -40,10 +40,34 @@ const flip = new Howl({ src: [tone(420)], volume: 0.18 });
 const crash = new Howl({ src: [tone(110)], volume: 0.36 });
 const reward = new Howl({ src: [tone(1120)], volume: 0.24 });
 const impact = new Howl({ src: [tone(240)], volume: 0.2 });
-export function feedback(kind: 'coin' | 'flip' | 'crash' | 'crystal' | 'powerup' | 'shield' | 'nearMiss'): void {
-  const sound = kind === 'coin' ? coin : kind === 'flip' ? flip : kind === 'crash' ? crash : kind === 'nearMiss' ? impact : reward;
-  sound.play();
-  void Haptics.impact({
-    style: kind === 'crash' ? ImpactStyle.Heavy : kind === 'powerup' || kind === 'crystal' ? ImpactStyle.Medium : ImpactStyle.Light,
-  }).catch(() => undefined);
+let soundEnabled = true;
+let hapticsEnabled = true;
+export function configureFeedback(sound: boolean, haptics: boolean): void {
+  soundEnabled = sound;
+  hapticsEnabled = haptics;
+}
+export function feedback(
+  kind:
+    'coin' | 'flip' | 'crash' | 'crystal' | 'powerup' | 'shield' | 'nearMiss',
+): void {
+  const sound =
+    kind === 'coin'
+      ? coin
+      : kind === 'flip'
+        ? flip
+        : kind === 'crash'
+          ? crash
+          : kind === 'nearMiss'
+            ? impact
+            : reward;
+  if (soundEnabled) sound.play();
+  if (hapticsEnabled)
+    void Haptics.impact({
+      style:
+        kind === 'crash'
+          ? ImpactStyle.Heavy
+          : kind === 'powerup' || kind === 'crystal'
+            ? ImpactStyle.Medium
+            : ImpactStyle.Light,
+    }).catch(() => undefined);
 }

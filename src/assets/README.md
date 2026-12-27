@@ -1,1 +1,3 @@
 Store original local GLB/GLTF models, textures and audio here. The live rider and hoverboard currently use detailed original Three.js geometry. To create the optional skinned GLB and eleven named animation clips, install Blender 3.6+ with the glTF 2.0 exporter and run `blender --background --python scripts/generate_sky_ride_assets.py`. The output path is `src/assets/sky-ride-rider.glb`; it loads automatically when present. The app has no network asset dependency.
+
+The interface bundles the Oxanium variable font in `fonts/Oxanium.ttf`, from the Google Fonts Oxanium project. Its SIL Open Font License is included in `fonts/OFL.txt`. No font requests are made at runtime.

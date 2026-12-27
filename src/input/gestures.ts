@@ -1,6 +1,9 @@
 export type Action = 'left' | 'right' | 'jump' | 'duck' | 'gravity' | 'pause';
 
-export function bindInput(element: HTMLElement, onAction: (action: Action) => void): () => void {
+export function bindInput(
+  element: HTMLElement,
+  onAction: (action: Action) => void,
+): () => void {
   let pointerId: number | null = null;
   let startX = 0;
   let startY = 0;
@@ -31,12 +34,31 @@ export function bindInput(element: HTMLElement, onAction: (action: Action) => vo
   };
   const key = (event: KeyboardEvent) => {
     if (event.repeat) return;
-    const action: Action | undefined = ({
-      ArrowLeft: 'left', KeyA: 'left', ArrowRight: 'right', KeyD: 'right',
-      Space: 'jump', ArrowUp: 'jump', KeyW: 'jump', ArrowDown: 'duck', KeyS: 'duck',
-      KeyG: 'gravity', Escape: 'pause',
-    } as Record<string, Action>)[event.code];
-    if (action) { event.preventDefault(); onAction(action); }
+    if (
+      event.code !== 'Escape' &&
+      event.target instanceof HTMLElement &&
+      event.target.closest('button, input, select, textarea')
+    )
+      return;
+    const action: Action | undefined = (
+      {
+        ArrowLeft: 'left',
+        KeyA: 'left',
+        ArrowRight: 'right',
+        KeyD: 'right',
+        Space: 'jump',
+        ArrowUp: 'jump',
+        KeyW: 'jump',
+        ArrowDown: 'duck',
+        KeyS: 'duck',
+        KeyG: 'gravity',
+        Escape: 'pause',
+      } as Record<string, Action>
+    )[event.code];
+    if (action) {
+      event.preventDefault();
+      onAction(action);
+    }
   };
   element.addEventListener('pointerdown', down);
   element.addEventListener('pointermove', move);
