@@ -21,8 +21,8 @@ test('all menu screens, previews, settings persistence and tutorial', async ({
   for (const [button, heading] of [
     ['Garage', 'HOVERBOARD GARAGE'],
     ['Riders', 'CHOOSE YOUR RIDER'],
-    ['Cloud Kingdom', 'PICK YOUR SKY'],
-    ['Daily challenges', 'DAILY CHALLENGES'],
+    ['Cloud Kingdom', 'CLOUD KINGDOM'],
+    ['Daily challenges', 'DAILY FLIGHTS'],
     ['Achievements', 'ACHIEVEMENTS'],
     ['Statistics', 'FLIGHT LOG'],
   ] as const) {
@@ -95,13 +95,8 @@ test('all menu screens, previews, settings persistence and tutorial', async ({
   await page.getByRole('button', { name: 'Home', exact: true }).click();
   await expect(page.getByRole('button', { name: /start ride/i })).toBeVisible();
   await page.getByRole('button', { name: /Achievements/ }).click();
-  await page
-    .getByRole('button', { name: 'CLAIM REWARD', exact: true })
-    .first()
-    .click();
-  await expect(
-    page.getByRole('button', { name: 'CLAIMED', exact: true }),
-  ).toBeDisabled();
+  await expect(page.getByRole('heading', { name: 'ACHIEVEMENTS' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'LOCKED', exact: true }).first()).toBeDisabled();
   expect(errors).toEqual([]);
 });
 test('compact portrait keeps navigation reachable', async ({ page }) => {
@@ -135,15 +130,16 @@ test('garage unlocks persist and previewing does not spend coins', async ({
   await page.getByRole('button', { name: /Garage/ }).click();
   await page.getByRole('button', { name: /Sunset Flash/ }).click();
   await expect(page.getByText(/Coin balance: 40/)).toBeVisible();
+  await expect(page.getByRole('button', { name: 'UNLOCK FOR 30 COINS' })).toBeEnabled();
   await page.getByRole('button', { name: 'UNLOCK FOR 30 COINS' }).click();
-  await expect(page.locator('#equip-board')).toHaveText('EQUIPPED');
+  await expect(page.locator('#equip-item')).toHaveText('EQUIPPED');
   await expect(page.getByText(/Coin balance: 10/)).toBeVisible();
   await page.reload();
   await page.getByRole('button', { name: /Garage/ }).click();
   await expect(
     page.getByRole('button', { name: /Sunset Flash/ }),
   ).toHaveAttribute('aria-pressed', 'true');
-  await expect(page.locator('#equip-board')).toBeDisabled();
+  await expect(page.locator('#equip-item')).toBeDisabled();
   await expect(page.getByText(/Coin balance: 10/)).toBeVisible();
 });
 

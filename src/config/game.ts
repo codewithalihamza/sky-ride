@@ -11,3 +11,16 @@ export const BOARD_NAMES = [
   'Solar Gold',
   'Nebula',
 ] as const;
+
+export const CHARACTER_COSTS = [0, 120, 180] as const;
+export const ENVIRONMENT_COSTS = [0, 140, 220] as const;
+export const CHARACTER_NAMES = [
+  'Zephyr',
+  'Zephyr ? Ember',
+  'Zephyr ? Nova',
+] as const;
+export const ENVIRONMENT_NAMES = [
+  'Cloud Kingdom',
+  'Sunset Kingdom',
+  'Twilight Kingdom',
+] as const;

@@ -1,7 +1,12 @@
-import { BOARD_COSTS, BOARD_NAMES } from '../config/game';
+import {
+  BOARD_COSTS,
+  BOARD_NAMES,
+  CHARACTER_COSTS,
+  ENVIRONMENT_COSTS,
+} from '../config/game';
 import type { PowerUpTimers, Snapshot } from '../types/game';
 import type { Action } from '../input/gestures';
-import { freshProfile, rewards, type Profile } from '../storage/profile';
+import { freshProfile, type Profile } from '../storage/profile';
 export type Page =
   | 'home'
   | 'characters'
@@ -26,10 +31,13 @@ export class Screen {
   private snapshot?: Snapshot;
   private lastStatus = '';
   page: Page = 'home';
+  coinBalance = 0;
+  crystalBalance = 0;
   profile: Profile = freshProfile();
   newRecord = false;
   tutorialStep = 0;
   private previewBoard = 0;
+  private previewItem = 0;
   private powerupMarkup = '';
   onPreviewBoard: (index: number) => void = () => undefined;
   onNavigate: () => void = () => undefined;
@@ -45,6 +53,16 @@ export class Screen {
   onPage: (page: Page) => void = () => undefined;
   onRotate: (amount: number) => void = () => undefined;
   onClaim: (id: string) => void = () => undefined;
+  onReset: () => void = () => undefined;
+  onTutorialComplete: () => void = () => undefined;
+  onUnlock: (
+    kind: 'characters' | 'hoverboards' | 'environments',
+    id: number,
+    cost: number,
+  ) => void = () => undefined;
+  onEquip: (kind: 'characters' | 'environments', id: number) => void = () =>
+    undefined;
+  saveData: import('../storage/save').SaveData | undefined;
   constructor(root: HTMLElement) {
     this.root = root;
     root.innerHTML = `<div class="game-frame"><div class="world" id="world"></div><div class="vignette"></div><div id="play-ui" hidden><div class="hud"><div><small>SCORE</small><strong id="score">0</strong></div><div><small>DISTANCE</small><strong id="distance">0 m</strong></div><div><small>COINS</small><strong id="coins">0</strong></div><button id="pause" aria-label="Pause game">Ⅱ</button></div><div id="powerups" class="powerup-hud"></div><div id="side" class="side-badge"></div><div class="touch-actions"><button id="jump" aria-label="Jump">↑<small>JUMP</small></button><button id="duck" aria-label="Duck">↓<small>DUCK</small></button><button id="gravity" aria-label="Switch gravity">⇅<small>GRAVITY</small></button></div><div class="bottom-hint">SWIPE TO STEER · ↑ JUMP · ↓ DUCK</div></div><section id="panel" class="panel"></section><div id="splash" role="status"><div class="logo">SKY<br><em>RIDE</em></div><p>RIDE THE SKY. DEFY GRAVITY.</p><div class="loading-track"></div><small>ENTERING CLOUD KINGDOM</small></div></div>`;
@@ -70,7 +88,17 @@ export class Screen {
   navigate(page: Page): void {
     this.onNavigate();
     this.page = page;
-    this.previewBoard = this.snapshot?.progress.board ?? 0;
+    this.previewBoard =
+      this.page === 'boards'
+        ? (this.saveData?.selectedHoverboard ??
+          this.snapshot?.progress.board ??
+          0)
+        : (this.snapshot?.progress.board ?? 0);
+    this.previewItem = page === 'environments'
+      ? (this.saveData?.selectedEnvironment ?? 0)
+      : page === 'characters'
+        ? (this.saveData?.selectedCharacter ?? 0)
+        : this.previewBoard;
     this.onPreviewBoard(this.previewBoard);
     this.onPage(page);
     this.refresh();
@@ -162,51 +190,81 @@ export class Screen {
         ],
       )}${button('restart', 'RIDE AGAIN', true)}${button('home', 'Home')}</div>`;
     } else if (this.page === 'home') {
-      this.panel.innerHTML = `<div class="menu-top"><span class="balance">● ${s.progress.coins} <i>◆ ${p.crystals}</i></span>${button('settings', '⚙ Settings')}</div><div class="home-title"><p class="eyebrow">AN ENDLESS SKY ADVENTURE</p><h1 class="logo" tabindex="-1">SKY <em>RIDE</em></h1><p>Ride the Sky. Defy Gravity.</p></div><div class="hero-space" aria-label="Animated Zephyr and hoverboard preview"></div><div class="home-bottom"><p class="pilot-label">${characters[p.character]} <span> / ${BOARD_NAMES[s.progress.board]}</span></p>${button('start', 'PLAY · START RIDE', true)}${button('environments', `${environments[p.environment]} ›`)}<nav class="menu-grid">${button('boards', '◈ Garage')}${button('characters', '◇ Riders')}${button('daily', '◷ Daily challenges')}${button('achievements', '★ Achievements')}${button('statistics', '↗ Statistics')}${button('tutorial', '⇅ Tutorial')}</nav><p class="offline">OFFLINE ADVENTURE · BEST ${s.progress.best.toLocaleString()}</p></div>`;
-    } else if (this.page === 'characters' || this.page === 'boards') {
+      this.panel.innerHTML = `<div class="menu-top"><span class="balance">● ${this.coinBalance} <i>◆ ${this.crystalBalance}</i></span>${button('settings', '⚙ Settings')}</div><div class="home-title"><p class="eyebrow">AN ENDLESS SKY ADVENTURE</p><h1 class="logo" tabindex="-1">SKY <em>RIDE</em></h1><p>Ride the Sky. Defy Gravity.</p></div><div class="hero-space" aria-label="Animated Zephyr and hoverboard preview"></div><div class="home-bottom"><p class="pilot-label">${characters[p.character]} <span> / ${BOARD_NAMES[s.progress.board]}</span></p>${button('start', 'PLAY · START RIDE', true)}${button('environments', `${environments[p.environment]} ›`)}<nav class="menu-grid">${button('boards', '◈ Garage')}${button('characters', '◇ Riders')}${button('daily', '◷ Daily challenges')}${button('achievements', '★ Achievements')}${button('statistics', '↗ Statistics')}${button('tutorial', '⇅ Tutorial')}</nav><p class="offline">OFFLINE ADVENTURE · BEST ${s.progress.best.toLocaleString()}</p></div>`;
+    } else if (
+      this.page === 'characters' ||
+      this.page === 'boards' ||
+      this.page === 'environments'
+    ) {
       const board = this.page === 'boards';
-      this.panel.innerHTML = `${header(board ? 'HOVERBOARD GARAGE' : 'CHOOSE YOUR RIDER')}<div class="preview-stage" role="region" aria-label="Rotatable 3D preview" tabindex="0"><span>DRAG TO ROTATE · ← →</span></div><div class="selection-bottom"><div class="rotation">${button('rotate-left', '↶ Rotate left')}${button('rotate-right', 'Rotate right ↷')}</div><p class="eyebrow">${board ? 'SCULPTED FOR THE SKY' : 'ZEPHYR COLLECTION · SAME SKILL, NEW STYLE'}</p><div class="choices">${(board
+      const environment = this.page === 'environments';
+      const kind = board
+        ? 'hoverboards'
+        : environment
+          ? 'environments'
+          : 'characters';
+      const items = board
         ? BOARD_NAMES
-        : characters
+        : environment
+          ? ['Cloud Kingdom', 'Sunset Kingdom', 'Twilight Kingdom']
+          : characters;
+      const costs = board
+        ? BOARD_COSTS
+        : environment
+          ? ENVIRONMENT_COSTS
+          : CHARACTER_COSTS;
+      const ownedIds = board
+        ? (this.saveData?.unlockedHoverboards ?? s.progress.unlocked)
+        : environment
+          ? (this.saveData?.unlockedEnvironments ?? [0])
+          : (this.saveData?.unlockedCharacters ?? [0]);
+      const equippedId = board
+        ? (this.saveData?.selectedHoverboard ?? s.progress.board)
+        : environment
+          ? (this.saveData?.selectedEnvironment ?? 0)
+          : (this.saveData?.selectedCharacter ?? 0);
+      this.panel.innerHTML = `${header(board ? 'HOVERBOARD GARAGE' : environment ? 'CLOUD KINGDOM' : 'CHOOSE YOUR RIDER')}<div class="preview-stage" role="region" aria-label="Rotatable 3D preview" tabindex="0"><span>DRAG TO ROTATE · ← →</span></div><div class="selection-bottom"><div class="rotation">${button('rotate-left', '↶ Rotate left')}${button('rotate-right', 'Rotate right ↷')}</div><p class="eyebrow">${board ? 'SCULPTED FOR THE SKY' : 'ZEPHYR COLLECTION · SAME SKILL, NEW STYLE'}</p><div class="choices">${(board
+        ? items
+        : items
       )
         .map((name, i) => {
-          const selected = board ? this.previewBoard === i : p.character === i;
-          const owned = !board || s.progress.unlocked.includes(i);
-          return `<button data-choice="${i}" aria-pressed="${selected}" ><strong>${name}</strong><small>${board ? (s.progress.board === i ? 'EQUIPPED' : owned ? 'OWNED' : `${BOARD_COSTS[i]} COINS`) : selected ? 'EQUIPPED' : 'EQUIP'}</small></button>`;
+          const selected = this.previewItem === i,
+            owned = ownedIds.includes(i);
+          return `<button data-choice="${i}" aria-pressed="${selected}"><strong>${name}</strong><small>${equippedId === i ? 'EQUIPPED' : owned ? 'OWNED - SELECT' : `UNLOCK - ${costs[i]} COINS`}</small></button>`;
         })
         .join(
           '',
-        )}</div><p class="muted">${board ? `Coin balance: ${s.progress.coins} · Earn coins on your next ride.` : 'Original Zephyr rider. All three suit finishes included.'}</p></div>`;
+        )}</div><p class="muted">${board ? `Coin balance: ${this.coinBalance} · Earn coins on your next ride.` : 'Original Zephyr rider. All three suit finishes included.'}</p></div>`;
       this.panel.querySelectorAll<HTMLButtonElement>('[data-choice]').forEach(
         (b) =>
           (b.onclick = () => {
             const i = Number(b.dataset.choice);
+            this.previewItem = i;
             if (board) {
               this.previewBoard = i;
               this.onPreviewBoard(i);
-              this.refresh();
-            } else {
-              p.character = i;
-              this.onChange();
-              this.refresh();
             }
+            this.refresh();
           }),
       );
-      if (board) {
+      {
         const equip = document.createElement('button');
         equip.className = 'primary';
-        equip.id = 'equip-board';
-        const owned = s.progress.unlocked.includes(this.previewBoard);
-        equip.disabled =
-          s.progress.board === this.previewBoard ||
-          (!owned && s.progress.coins < BOARD_COSTS[this.previewBoard]);
-        equip.textContent =
-          s.progress.board === this.previewBoard
-            ? 'EQUIPPED'
-            : owned
-              ? 'EQUIP BOARD'
-              : `UNLOCK FOR ${BOARD_COSTS[this.previewBoard]} COINS`;
-        equip.onclick = () => this.onBoard(this.previewBoard);
+        equip.id = 'equip-item';
+        const index = this.previewItem;
+        const selected = equippedId === index;
+        const owned = ownedIds.includes(index);
+        equip.disabled = selected || (!owned && this.coinBalance < costs[index]);
+        equip.textContent = selected
+          ? 'EQUIPPED'
+          : owned
+            ? 'EQUIP SELECTED'
+            : `UNLOCK FOR ${costs[index]} COINS`;
+        equip.onclick = () => {
+          if (!owned) this.onUnlock(kind, index, costs[index]);
+          else if (board) this.onBoard(index);
+          else this.onEquip(kind as 'characters' | 'environments', index);
+        };
         this.panel.querySelector('.selection-bottom')!.append(equip);
       }
       const stage = this.panel.querySelector<HTMLElement>('.preview-stage')!;
@@ -232,18 +290,8 @@ export class Screen {
       };
       this.bind('#rotate-left', () => this.onRotate(-0.4));
       this.bind('#rotate-right', () => this.onRotate(0.4));
-    } else if (this.page === 'environments') {
-      this.panel.innerHTML = `${header('PICK YOUR SKY')}<div class="environment-space"></div><div class="selection-bottom"><p class="eyebrow">CLOUD KINGDOM · THREE ATMOSPHERES</p><div class="choices vertical">${environments.map((name, i) => `<button data-env="${i}" aria-pressed="${p.environment === i}"><strong>${name}</strong><small>${['Luminous skies & floating islands', 'Warm light & golden horizons', 'Violet skies & electric trails'][i]}</small></button>`).join('')}</div></div>`;
-      this.panel.querySelectorAll<HTMLButtonElement>('[data-env]').forEach(
-        (b) =>
-          (b.onclick = () => {
-            p.environment = Number(b.dataset.env);
-            this.onChange();
-            this.refresh();
-          }),
-      );
     } else if (this.page === 'settings') {
-      this.panel.innerHTML = `${header('SETTINGS')}<div class="content"><p class="eyebrow">MAKE IT YOUR RIDE</p>${(['music', 'sound', 'haptics', 'reducedMotion'] as const).map((key) => `<button class="setting" role="switch" aria-checked="${p[key]}" data-setting="${key}"><span>${{ music: 'Background music', sound: 'Sound effects', haptics: 'Haptic feedback', reducedMotion: 'Reduced motion' }[key]}</span><b>${p[key] ? 'ON' : 'OFF'}</b></button>`).join('')}<p class="muted">Saved on this device. No account. No connection required.</p>${s.status === 'menu' ? button('tutorial', 'Open interactive tutorial') : ''}</div>`;
+      this.panel.innerHTML = `${header('SETTINGS')}<div class="content"><p class="eyebrow">MAKE IT YOUR RIDE</p>${(['music', 'sound', 'haptics', 'reducedMotion'] as const).map((key) => `<button class="setting" role="switch" aria-checked="${p[key]}" data-setting="${key}"><span>${{ music: 'Background music', sound: 'Sound effects', haptics: 'Haptic feedback', reducedMotion: 'Reduced motion' }[key]}</span><b>${p[key] ? 'ON' : 'OFF'}</b></button>`).join('')}<p class="muted">Saved on this device. No account. No connection required.</p>${s.status === 'menu' ? button('tutorial', 'Open interactive tutorial') : ''}${button('reset-progress', 'Reset progress')}</div>`;
       this.panel.querySelectorAll<HTMLButtonElement>('[data-setting]').forEach(
         (b) =>
           (b.onclick = () => {
@@ -259,17 +307,22 @@ export class Screen {
       );
     } else if (this.page === 'daily' || this.page === 'achievements') {
       const daily = this.page === 'daily';
-      this.panel.innerHTML = `${header(daily ? 'DAILY CHALLENGES' : 'ACHIEVEMENTS')}<div class="content"><p class="eyebrow">${daily ? 'A FRESH ROUTE EVERY LOCAL DAY' : 'YOUR LEGEND STARTS HERE'}</p>${rewards(
-        p,
-        daily,
-      )
-        .map(
-          (r) =>
-            `<article class="reward"><div><h3>${r.name}</h3><span>◆ ${r.reward} crystals</span></div><progress value="${Math.min(r.value, r.target)}" max="${r.target}"></progress><small>${Math.min(Math.floor(r.value), r.target)} / ${r.target}</small><button data-claim="${r.id}" ${r.value < r.target || p.claimed.includes(r.id) ? 'disabled' : ''}>${p.claimed.includes(r.id) ? 'CLAIMED' : 'CLAIM REWARD'}</button></article>`,
-        )
-        .join(
-          '',
-        )}<p class="muted">Progress is recorded when you finish a ride.</p></div>`;
+      const challenges = this.saveData?.dailyChallenges ?? [];
+      const achievements = Object.entries(this.saveData?.achievements ?? {});
+      const cards = daily
+        ? challenges
+            .map(
+              (c) =>
+                `<article class="reward"><div><h3>${c.kind.toUpperCase()} RUN</h3><span>? ${c.rewardCoins} ? ? ${c.rewardCrystals}</span></div><progress value="${Math.min(c.progress, c.target)}" max="${c.target}"></progress><small>${Math.floor(c.progress)} / ${c.target}</small><button data-claim="daily:${c.id}" ${c.progress < c.target || c.claimed ? 'disabled' : ''}>${c.claimed ? 'CLAIMED' : 'CLAIM REWARD'}</button></article>`,
+            )
+            .join('')
+        : achievements
+            .map(
+              ([id, a]) =>
+                `<article class="reward"><div><h3>${id.replaceAll('-', ' ').toUpperCase()}</h3><span>${a.unlocked ? 'ACHIEVED' : 'IN PROGRESS'}</span></div><progress value="${a.unlocked ? 1 : 0}" max="1"></progress><button data-claim="achievement:${id}" ${!a.unlocked || a.claimed ? 'disabled' : ''}>${a.claimed ? 'CLAIMED' : a.unlocked ? 'CLAIM ? 3 ?' : 'LOCKED'}</button></article>`,
+            )
+            .join('');
+      this.panel.innerHTML = `${header(daily ? 'DAILY FLIGHTS' : 'ACHIEVEMENTS')}<div class="content"><p class="eyebrow">${daily ? (this.saveData?.dailyDate ?? 'LOCAL DAILY CHALLENGES') : 'COINS, DISTANCE, GRAVITY & SCORE'}</p>${cards || '<p class="muted">Complete a flight to start earning rewards.</p>'}</div>`;
       this.panel.querySelectorAll<HTMLButtonElement>('[data-claim]').forEach(
         (b) =>
           (b.onclick = () => {
@@ -281,9 +334,12 @@ export class Screen {
       this.panel.innerHTML = `${header('FLIGHT LOG')}<div class="content">${stats(
         [
           ['BEST SCORE', s.progress.best],
-          ['RIDES', p.runs],
-          ['TOTAL DISTANCE', `${Math.floor(p.distance)} m`],
-          ['COINS COLLECTED', p.coins],
+          ['RIDES', this.saveData?.gamesPlayed ?? p.runs],
+          [
+            'TOTAL DISTANCE',
+            `${Math.floor(this.saveData?.totalDistance ?? p.distance)} m`,
+          ],
+          ['COINS COLLECTED', this.saveData?.totalCoinsEarned ?? p.coins],
         ],
       )}<h3>PERSONAL HIGH SCORES</h3>${p.scores.length ? p.scores.map((v, i) => `<div class="leader-row"><span>0${i + 1}</span><strong>${v.toLocaleString()}</strong></div>`).join('') : '<p class="muted">Finish your first ride to set a score.</p>'}</div>`;
     } else {
@@ -299,6 +355,14 @@ export class Screen {
       this.bind('#practice', () => this.onAction(actions[this.tutorialStep]));
     }
     this.bind('#back', () => this.navigate('home'));
+    this.bind('#reset-progress', () => {
+      if (
+        window.confirm(
+          'Reset all Sky Ride progress, unlocks, achievements and settings? This cannot be undone.',
+        )
+      )
+        this.onReset();
+    });
     this.bind('#start', () => {
       this.page = 'home';
       this.onStart();

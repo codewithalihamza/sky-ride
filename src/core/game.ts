@@ -1,12 +1,17 @@
 import { App } from '@capacitor/app';
-import { BOARD_COLORS } from '../config/game';
+import { BOARD_COLORS, BOARD_COSTS } from '../config/game';
 import { World } from '../engine/world';
 import {
-  loadProfile,
-  saveProfile,
-  recordRun,
-  claimReward,
-} from '../storage/profile';
+  loadSave,
+  saveSave,
+  resetSave,
+  applyRun,
+  claimDaily,
+  claimAchievement,
+  unlockItem,
+  refreshChallenges,
+  type SaveData,
+} from '../storage/save';
 import {
   configureFeedback,
   configureMusic,
@@ -36,7 +41,7 @@ import {
   scoreWithCombo,
 } from '../gameplay/rules';
 import { bindInput, type Action } from '../input/gestures';
-import { loadProgress, saveProgress } from '../storage/progress';
+
 import type {
   PowerUpTimers,
   Progress,
@@ -51,6 +56,7 @@ export class Game {
   private readonly screen: Screen;
   private world!: World;
   private progress!: Progress;
+  private save!: SaveData;
   private status: RunStatus = 'menu';
   private lane = 0;
   private side: Side = 1;
@@ -75,8 +81,26 @@ export class Game {
     this.screen = new Screen(root);
   }
   async init(): Promise<void> {
-    this.progress = await loadProgress();
-    this.screen.profile = await loadProfile();
+    this.save = await loadSave();
+    this.progress = {
+      best: this.save.bestScore,
+      coins: this.save.coins,
+      board: this.save.selectedHoverboard,
+      unlocked: this.save.unlockedHoverboards,
+    };
+    this.screen.profile = Object.assign(this.screen.profile, {
+      crystals: this.save.crystals,
+      character: this.save.selectedCharacter,
+      environment: this.save.selectedEnvironment,
+      music: this.save.settings.music,
+      sound: this.save.settings.sound,
+      haptics: this.save.settings.haptics,
+      reducedMotion: this.save.settings.reducedMotion,
+    });
+    refreshChallenges(this.save);
+    this.screen.saveData = this.save;
+    this.screen.coinBalance = this.save.coins;
+    this.screen.crystalBalance = this.save.crystals;
     this.world = new World(this.screen.worldElement, this.progress.board);
     if (this.cinematicPreview) {
       this.screen.root.classList.add('cinematic-preview');
@@ -88,10 +112,21 @@ export class Game {
       const p = this.screen.profile;
       configureFeedback(p.sound, p.haptics);
       configureMusic(p.music);
-      configureMusic(p.music);
+      this.screen.saveData = this.save;
+      this.screen.coinBalance = this.save.coins;
+      this.screen.crystalBalance = this.save.crystals;
+      this.save.settings = {
+        ...this.save.settings,
+        music: p.music,
+        sound: p.sound,
+        haptics: p.haptics,
+        reducedMotion: p.reducedMotion,
+      };
+      this.save.selectedCharacter = p.character;
+      this.save.selectedEnvironment = p.environment;
+      this.persist();
       this.world.configure(p.character, p.environment, p.reducedMotion);
       this.screen.root.classList.toggle('reduce-motion', p.reducedMotion);
-      saveProfile(p);
     };
     this.screen.onChange();
     this.screen.onPage = (page) => {
@@ -103,9 +138,19 @@ export class Game {
     this.screen.onRotate = (amount) => {
       this.world.previewRotation += amount;
     };
+    this.screen.onPage = (page) => {
+      this.world.previewMode = page === 'boards' ? 'board' : 'rider';
+      if (page === 'tutorial') this.world.reset();
+    };
     this.screen.onClaim = (id) => {
-      if (claimReward(this.screen.profile, id))
-        saveProfile(this.screen.profile);
+      if (
+        id.startsWith('daily:')
+          ? claimDaily(this.save, id.slice(6))
+          : claimAchievement(this.save, id.replace(/^achievement:/, ''))
+      ) {
+        this.syncSave();
+        this.persist();
+      }
     };
     this.screen.onHome = () => {
       this.status = 'menu';
@@ -115,8 +160,15 @@ export class Game {
       this.world.previewMode = 'rider';
       this.screen.update(this.snapshot());
     };
+    this.screen.onReset = () => {
+      void this.resetProgress();
+    };
     this.screen.onEnd = () => this.end();
     this.screen.onStart = () => this.start();
+    this.screen.onTutorialComplete = () => {
+      this.save.tutorialCompleted = true;
+      this.persist();
+    };
     this.screen.onNavigate = () => feedback('menu');
     this.screen.onResume = () => {
       if (this.status === 'over') this.status = 'menu';
@@ -127,12 +179,40 @@ export class Game {
     this.screen.onPause = () => this.pause();
     this.screen.onGravity = () => this.handle('gravity');
     this.screen.onAction = (action) => this.handle(action);
+    this.screen.onEquip = (kind, id) => {
+      if (kind === 'characters') {
+        if (!this.save.unlockedCharacters.includes(id)) return;
+        this.save.selectedCharacter = id;
+        this.screen.profile.character = id;
+      } else {
+        if (!this.save.unlockedEnvironments.includes(id)) return;
+        this.save.selectedEnvironment = id;
+        this.screen.profile.environment = id;
+      }
+      this.screen.onChange();
+      this.screen.refresh();
+    };
+    this.screen.onUnlock = (kind, id, cost) => {
+      if (!unlockItem(this.save, kind, id, cost)) return;
+      this.syncSave();
+      if (kind === 'characters') this.screen.profile.character = id;
+      if (kind === 'environments') this.screen.profile.environment = id;
+      this.persist();
+      this.screen.refresh();
+    };
     this.screen.onBoard = (index) => {
+      if (
+        !this.progress.unlocked.includes(index) &&
+        !unlockItem(this.save, 'hoverboards', index, BOARD_COSTS[index] ?? 0)
+      )
+        return;
       if (this.progress.unlocked.includes(index))
         this.progress = { ...this.progress, board: index };
       else this.progress = unlock(this.progress, index);
       this.world.setBoard(BOARD_COLORS[this.progress.board]);
-      void saveProgress(this.progress);
+      this.save.selectedHoverboard = this.progress.board;
+      this.syncSave();
+      this.persist();
       this.screen.update(this.snapshot());
       this.screen.refresh();
     };
@@ -172,11 +252,16 @@ export class Game {
     this.world.previewMode = 'rider';
     this.world.setBoard(BOARD_COLORS[this.progress.board]);
     this.world.showRider();
+    const fromTutorial = this.screen.page === 'tutorial';
     this.screen.page = 'home';
     this.world.rider.rotation.y = 0;
     this.world.reset();
     this.status = 'running';
     startAudio();
+    if (fromTutorial) {
+      this.save.tutorialCompleted = true;
+      this.persist();
+    }
     this.lane = 0;
     this.side = 1;
     this.animation = 'hoverboarding';
@@ -267,22 +352,68 @@ export class Game {
       this.motion.gravityBonus +
       this.bonusScore;
     this.screen.newRecord = score > this.progress.best;
-    recordRun(
-      this.screen.profile,
+    applyRun(
+      this.save,
       this.distance,
       this.runCoins,
-      this.runCrystals,
       score,
+      this.motion.gravityBonus / 40,
     );
-    saveProfile(this.screen.profile);
-    this.progress = {
-      ...this.progress,
-      best: Math.max(this.progress.best, score),
-      coins: this.progress.coins + this.runCoins,
+    this.save.crystals += this.runCrystals;
+    this.save.achievements['distance-1k'] ??= {
+      progress: 0,
+      unlocked: false,
+      claimed: false,
     };
-    void saveProgress(this.progress);
+    this.screen.profile.runs = this.save.gamesPlayed;
+    this.screen.profile.distance = this.save.totalDistance;
+    this.screen.profile.coins = this.save.coins;
+    this.screen.profile.scores = [...this.screen.profile.scores, score]
+      .sort((a, b) => b - a)
+      .slice(0, 5);
+    this.screen.profile.claimed = this.save.claimedRewards;
+    this.screen.saveData = this.save;
+    this.syncSave();
+    this.persist();
     feedback('crash');
     this.screen.update(this.snapshot());
+  }
+  private syncSave(): void {
+    this.progress = {
+      best: this.save.bestScore,
+      coins: this.save.coins,
+      board: this.save.selectedHoverboard,
+      unlocked: this.save.unlockedHoverboards,
+    };
+    this.screen.profile.crystals = this.save.crystals;
+    this.screen.saveData = this.save;
+    this.screen.coinBalance = this.save.coins;
+    this.screen.crystalBalance = this.save.crystals;
+  }
+  private persist(): void {
+    void saveSave(this.save);
+  }
+  private async resetProgress(): Promise<void> {
+    this.save = await resetSave();
+    this.screen.profile.runs = 0;
+    this.screen.profile.distance = 0;
+    this.screen.profile.coins = 0;
+    this.screen.profile.scores = [];
+    this.screen.profile.claimed = [];
+    this.syncSave();
+    this.screen.profile.character = 0;
+    this.screen.profile.environment = 0;
+    this.screen.profile.music = true;
+    this.screen.profile.sound = true;
+    this.screen.profile.haptics = true;
+    this.screen.profile.reducedMotion = false;
+    this.screen.page = 'home';
+    this.screen.saveData = this.save;
+    this.screen.coinBalance = 0;
+    this.screen.crystalBalance = 0;
+    this.screen.onChange();
+    this.screen.update(this.snapshot());
+    this.screen.refresh();
   }
   private readonly frame = (time: number): void => {
     const dt = Math.min((time - (this.lastTime || time)) / 1000, 0.05);

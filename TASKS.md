@@ -83,3 +83,14 @@ Validation notes: browser WebGL tests run with `npm run test:e2e -- --workers=1`
 - [ ] Physical Android listening, haptics and frame-rate validation remains device dependent.
 
 Audio provenance: `sky-ride-ambient.wav` (original instrumental game cue) and `sky-ride-fx.wav` (original game sound-design cue pack) were generated for this project using the OpenAI Sound plugin. Project-created recordings; no third-party samples. The `music` Howler sprite is authored from the 32-second cue; effect sprite cue starts / durations are documented in `src/services/feedback.ts`.
+
+## Offline progression and rewards
+
+- [x] Add versioned v2 save data through Capacitor Preferences on Android and the Capacitor-compatible localStorage adapter in browser development.
+- [x] Validate and normalize save fields, migrate legacy progress, back up malformed data for recovery, and confirm destructive progress resets.
+- [x] Persist wallets, run totals, unlocked/equipped items, achievements, deterministic local-date challenges, tutorial completion and audio / graphics settings.
+- [x] Add offline character, board and environment selection with live 3D previews, prices, ownership state and equipped indicators.
+- [x] Require an explicit unlock action after preview; atomically deduct earned coins, unlock and equip. Repeated reward claims are blocked by save state.
+- [x] Add achievement and daily reward claims, plus gameplay coin and crystal progression.
+- [x] Verify ESLint, 26 Vitest tests, TypeScript / Vite production build, and 4 serial interface Playwright tests after updating obsolete screen-label and locked-achievement assertions. The full 9-test e2e suite was not rerun after those final assertion updates.
+- [ ] Complete the final serial Playwright rerun and validate native Android persistence and lifecycle behavior on device.
