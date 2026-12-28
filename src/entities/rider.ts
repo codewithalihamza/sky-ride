@@ -1,5 +1,6 @@
 import { mergeStaticMeshes } from '../rendering/batch';
 import * as THREE from 'three';
+import { RIDERS } from '../config/riders';
 import { BOARD_COLORS } from '../config/game';
 import { glow, mat, mesh } from '../rendering/materials';
 
@@ -9,9 +10,8 @@ export interface RiderRig {
   boardRoot: THREE.Group;
   torso: THREE.Group;
   head: THREE.Group;
-  jacket: THREE.MeshPhysicalMaterial;
-  hairMaterial: THREE.MeshPhysicalMaterial;
-  skin: THREE.MeshStandardMaterial;
+  setDesign: (index: number) => void;
+  eyes: THREE.Group;
   leftArm: THREE.Group;
   rightArm: THREE.Group;
   leftLeg: THREE.Group;
@@ -181,12 +181,6 @@ export function createRider(boardIndex: number): RiderRig {
     clearcoat: 0.6,
   });
   const shoeWhite = mat(0xf5f0e3, 0.3);
-  const visor = new THREE.MeshPhysicalMaterial({
-    color: 0x092333,
-    metalness: 0.42,
-    roughness: 0.13,
-    clearcoat: 1,
-  });
   const gold = new THREE.MeshStandardMaterial({
     color: 0xffb04c,
     metalness: 0.72,
@@ -402,26 +396,36 @@ export function createRider(boardIndex: number): RiderRig {
     new THREE.Vector3(0, 0, 0),
     new THREE.Vector3(0.34, 0.39, 0.3),
   );
-  const goggleFrame = ellipsoid(
-    head,
-    gold,
-    new THREE.Vector3(0, 0.065, 0.238),
-    new THREE.Vector3(0.327, 0.146, 0.115),
-  );
-  goggleFrame.rotation.x = -0.09;
-  ellipsoid(
-    head,
-    visor,
-    new THREE.Vector3(0, 0.073, 0.263),
-    new THREE.Vector3(0.304, 0.12, 0.105),
-  );
-  const visorHighlight = ellipsoid(
-    head,
-    glow(0x8fffe8),
-    new THREE.Vector3(-0.088, 0.113, 0.357),
-    new THREE.Vector3(0.125, 0.013, 0.008),
-  );
-  visorHighlight.rotation.z = 0.11;
+  const eyes = new THREE.Group();
+  eyes.position.set(0, 0.065, 0.245);
+  head.add(eyes);
+  const iris = mat(0x31939a, 0.34);
+  const round = (
+    parent: THREE.Object3D,
+    material: THREE.Material,
+    x: number,
+    y: number,
+    z: number,
+    sx: number,
+    sy: number,
+    sz: number,
+  ): THREE.Mesh =>
+    ellipsoid(
+      parent,
+      material,
+      new THREE.Vector3(x, y, z),
+      new THREE.Vector3(sx, sy, sz),
+    );
+  for (const side of [-1, 1]) {
+    const x = side * 0.129;
+    round(eyes, shoeWhite, x, 0, 0.015, 0.093, 0.104, 0.052);
+    round(eyes, iris, x + 0.013, -0.003, 0.061, 0.054, 0.072, 0.017);
+    round(eyes, dark, x + 0.017, -0.004, 0.075, 0.03, 0.049, 0.011);
+    round(eyes, glove, x - 0.003, 0.025, 0.083, 0.014, 0.017, 0.006);
+    round(head, blue, x, 0.2, 0.246, 0.099, 0.027, 0.026).rotation.z =
+      side * 0.14;
+    round(head, skin, side * 0.321, -0.018, 0.028, 0.079, 0.106, 0.08);
+  }
   ellipsoid(
     head,
     skin,
@@ -437,21 +441,199 @@ export function createRider(boardIndex: number): RiderRig {
     0.277,
   );
   smile.rotation.z = Math.PI * 1.17;
-  const hair = makeSweptHair(head, blue);
-  for (const x of [-0.322, 0.322]) {
-    ellipsoid(
-      head,
-      dark,
-      new THREE.Vector3(x, -0.025, 0.006),
-      new THREE.Vector3(0.077, 0.144, 0.125),
-    );
-    ellipsoid(
-      head,
-      gold,
-      new THREE.Vector3(x * 1.17, -0.025, 0.006),
-      new THREE.Vector3(0.033, 0.081, 0.085),
-    );
+  const hair = new THREE.Group();
+  hair.position.y = 0.2;
+  head.add(hair);
+  const cuts = new Map<string, THREE.Group>();
+  const outfits = new Map<string, THREE.Group>();
+  const capShapes = {
+    braids: [0.37, 0.21, 0.32],
+    curls: [0.33, 0.21, 0.29],
+    cap: [0.37, 0.21, 0.33],
+    topknot: [0.35, 0.2, 0.32],
+    bob: [0.37, 0.24, 0.33],
+    mohawk: [0.33, 0.15, 0.29],
+    beanie: [0.36, 0.23, 0.34],
+    puffs: [0.34, 0.17, 0.31],
+    quiff: [0.36, 0.23, 0.31],
+  } as const;
+  for (const design of RIDERS) {
+    if (!cuts.has(design.cut)) {
+      const cut = new THREE.Group();
+      cuts.set(design.cut, cut);
+      hair.add(cut);
+      if (design.cut === 'swept') {
+        const swept = makeSweptHair(cut, blue);
+        swept.position.y = 0;
+        mergeStaticMeshes(swept);
+      } else {
+        const fabric =
+          design.cut === 'cap' || design.cut === 'beanie' ? orange : blue;
+        const [width, height, depth] = capShapes[design.cut];
+        round(cut, fabric, 0, 0.02, -0.034, width, height, depth);
+        switch (design.cut) {
+          case 'braids':
+            for (const side of [-1, 1]) {
+              for (let i = 0; i < 5; i++)
+                round(
+                  cut,
+                  blue,
+                  side * (0.29 + 0.022 * i),
+                  -0.06 - i * 0.1,
+                  -0.16 - i * 0.018,
+                  0.113 - i * 0.008,
+                  0.096,
+                  0.104 - i * 0.007,
+                );
+              round(
+                cut,
+                orange,
+                side * 0.382,
+                -0.42,
+                -0.231,
+                0.086,
+                0.033,
+                0.085,
+              );
+            }
+            break;
+          case 'curls':
+            for (let i = 0; i < 12; i++) {
+              const angle = (i * Math.PI) / 6;
+              round(
+                cut,
+                blue,
+                Math.cos(angle) * 0.279,
+                0.13 + Math.sin(i * 2) * 0.048,
+                Math.sin(angle) * 0.238,
+                0.132,
+                0.139,
+                0.133,
+              );
+            }
+            break;
+          case 'cap':
+            round(cut, jacket, 0, -0.012, 0.255, 0.343, 0.041, 0.242);
+            round(cut, glove, 0, 0.1, 0.247, 0.061, 0.052, 0.028);
+            break;
+          case 'topknot':
+            round(cut, orange, 0, 0.22, -0.13, 0.135, 0.048, 0.139);
+            round(cut, blue, 0, 0.33, -0.15, 0.165, 0.15, 0.179);
+            break;
+          case 'bob':
+            for (const side of [-1, 1])
+              round(
+                cut,
+                blue,
+                side * 0.278,
+                -0.16,
+                -0.089,
+                0.116,
+                0.28,
+                0.226,
+              ).rotation.z = side * 0.12;
+            round(cut, gold, 0.264, 0.029, 0.245, 0.058, 0.021, 0.024);
+            break;
+          case 'mohawk':
+            for (let i = 0; i < 5; i++)
+              round(
+                cut,
+                blue,
+                0.03,
+                0.19 + Math.sin(i) * 0.13,
+                0.16 - i * 0.1,
+                0.109,
+                0.179,
+                0.102,
+              ).rotation.x = -0.32;
+            break;
+          case 'beanie':
+            round(cut, jacket, 0, -0.002, -0.028, 0.37, 0.052, 0.342);
+            round(cut, glove, 0.06, 0.258, -0.073, 0.106, 0.099, 0.104);
+            break;
+          case 'puffs':
+            for (const side of [-1, 1]) {
+              round(cut, blue, side * 0.329, 0.176, -0.09, 0.205, 0.193, 0.184);
+              round(
+                cut,
+                orange,
+                side * 0.285,
+                0.101,
+                -0.017,
+                0.075,
+                0.06,
+                0.104,
+              );
+            }
+            break;
+          case 'quiff':
+            round(
+              cut,
+              blue,
+              -0.032,
+              0.136,
+              0.148,
+              0.306,
+              0.136,
+              0.198,
+            ).rotation.z = 0.4;
+            round(
+              cut,
+              blue,
+              -0.151,
+              0.249,
+              0.153,
+              0.183,
+              0.099,
+              0.149,
+            ).rotation.z = 0.55;
+            break;
+        }
+      }
+      mergeStaticMeshes(cut);
+    }
+    if (!outfits.has(design.gear)) {
+      const gear = new THREE.Group();
+      outfits.set(design.gear, gear);
+      torso.add(gear);
+      if (design.gear === 'pack') {
+        round(gear, orange, 0, 0.04, -0.37, 0.28, 0.34, 0.176);
+        round(gear, jacket, 0, -0.035, -0.512, 0.209, 0.166, 0.052);
+        for (const side of [-1, 1])
+          round(gear, dark, side * 0.234, 0.095, 0.205, 0.041, 0.365, 0.067);
+      } else if (design.gear === 'scarf' || design.gear === 'hood') {
+        round(gear, orange, 0, 0.48, 0.014, 0.359, 0.134, 0.305);
+        round(gear, orange, 0.08, 0.2, -0.343, 0.183, 0.295, 0.092).rotation.z =
+          0.28;
+      } else if (design.gear === 'vest') {
+        round(gear, orange, 0, 0.012, -0.246, 0.368, 0.438, 0.114);
+        for (const side of [-1, 1])
+          round(gear, gold, side * 0.217, 0.054, 0.24, 0.09, 0.07, 0.046);
+      } else {
+        mesh(
+          new THREE.TorusGeometry(0.1, 0.031, 8, 16),
+          gold,
+          gear,
+          -0.193,
+          0.22,
+          0.252,
+        );
+        round(gear, orange, 0, -0.05, -0.345, 0.25, 0.16, 0.062);
+      }
+      mergeStaticMeshes(gear);
+    }
   }
+
+  function setDesign(index: number): void {
+    const design = RIDERS[index] ?? RIDERS[0];
+    jacket.color.setHex(design.jacket);
+    orange.color.setHex(design.trim);
+    blue.color.setHex(design.hair);
+    skin.color.setHex(design.skin);
+    for (const [cut, object] of cuts) object.visible = cut === design.cut;
+    for (const [gear, object] of outfits) object.visible = gear === design.gear;
+  }
+  setDesign(0);
 
   // Preserve animated pivots and the board material used by the garage.
   board.userData.noMerge = true;
@@ -474,9 +656,8 @@ export function createRider(boardIndex: number): RiderRig {
     boardRoot,
     torso,
     head,
-    jacket,
-    hairMaterial: blue,
-    skin,
+    setDesign,
+    eyes,
     leftArm,
     rightArm,
     leftLeg,

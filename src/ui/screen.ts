@@ -1,3 +1,6 @@
+import { feedback } from '../services/feedback';
+import { RIDERS } from '../config/riders';
+import { Minimap } from './minimap';
 import { LEVELS } from '../gameplay/levels';
 import { localDate } from '../storage/save';
 import appLogo from '../assets/sky-ride-logo.png';
@@ -25,12 +28,33 @@ export type Page =
   | 'statistics'
   | 'tutorial';
 const environments = ENVIRONMENTS.map((environment) => environment.name);
+const ICONS: Record<string, string> = {
+  settings:
+    '<path d="M4 7h16M4 12h16M4 17h16"/><path d="M8 5v4m7 1v4m-5 1v4"/>',
+  boards:
+    '<path d="m3 14 12-8c3-2 7 0 5 3L9 18c-3 2-7 0-6-4Z"/><path d="m8 17 2 2m7-10 2 2"/>',
+  characters:
+    '<circle cx="12" cy="7.5" r="3.5"/><path d="M5 21v-2a7 7 0 0 1 14 0v2"/>',
+  daily:
+    '<rect x="4" y="6" width="16" height="15" rx="2"/><path d="M8 3v5m8-5v5M4 11h16m-11 5 2 2 4-4"/>',
+  achievements:
+    '<path d="M8 4h8v6a4 4 0 0 1-8 0V4Zm0 2H4v2a4 4 0 0 0 4 4m8-6h4v2a4 4 0 0 1-4 4m-4 2v5m-4 1h8"/>',
+  statistics: '<path d="M4 20h16M7 17v-5m5 5V8m5 9V4"/>',
+  tutorial: '<path d="M8 4v16M4 8l4-4 4 4m4 12V4m-4 12 4 4 4-4"/>',
+  pause: '<path d="M9 5v14m6-14v14" stroke-width="3"/>',
+};
+function icon(id: string): string {
+  return ICONS[id]
+    ? `<svg class="button-icon" viewBox="0 0 24 24" aria-hidden="true">${ICONS[id]}</svg>`
+    : '';
+}
 const button = (id: string, label: string, primary = false): string =>
-  `<button id="${id}" class="${primary ? 'primary' : 'secondary'}">${label}</button>`;
+  `<button id="${id}" class="${primary ? 'primary' : 'secondary'}">${icon(id)}${label}</button>`;
 export class Screen {
   readonly root: HTMLElement;
   private readonly panel: HTMLElement;
   private snapshot?: Snapshot;
+  readonly minimap: Minimap;
   private lastStatus = '';
   page: Page = 'home';
   coinBalance = 0;
@@ -76,7 +100,17 @@ export class Screen {
   saveData: import('../storage/save').SaveData | undefined;
   constructor(root: HTMLElement) {
     this.root = root;
-    root.innerHTML = `<div class="game-frame"><div class="world" id="world"></div><div class="vignette"></div><div id="play-ui" hidden><div class="hud"><div><small>SCORE</small><strong id="score">0</strong></div><div><small>DISTANCE</small><strong id="distance">0 m</strong></div><div><small>COINS</small><strong id="coins">0</strong></div><button id="pause" aria-label="Pause game">Ⅱ</button></div><div id="level-mission" hidden></div><div id="powerups" class="powerup-hud"></div><div id="side" class="side-badge"></div><div class="touch-actions"><button id="left" aria-label="Move left">&#8592;<small>LEFT</small></button><button id="right" aria-label="Move right">&#8594;<small>RIGHT</small></button><button id="jump" aria-label="Jump">↑<small>JUMP</small></button><button id="duck" aria-label="Duck">↓<small>DUCK</small></button><button id="gravity" aria-label="Switch gravity">⇅<small>GRAVITY</small></button></div><div class="bottom-hint">SWIPE TO STEER · ↑ JUMP · ↓ DUCK</div></div><section id="panel" class="panel"></section><div id="splash" role="status"><img class="splash-app-logo" src="${appLogo}" alt="Sky Ride" width="280" height="280"><p>RIDE THE SKY. DEFY GRAVITY.</p><div class="loading-track"></div><small>ENTERING CLOUD KINGDOM</small></div></div>`;
+    root.innerHTML = `<div class="game-frame"><div class="world" id="world"></div><div class="vignette"></div><div id="play-ui" hidden><div class="hud"><div><small>SCORE</small><strong id="score">0</strong></div><div><small>DISTANCE</small><strong id="distance">0 m</strong></div><div><small>COINS</small><strong id="coins">0</strong></div><button id="pause" aria-label="Pause game">${icon('pause')}</button><canvas id="minimap" width="108" height="120" role="img" aria-label="Upcoming track, pickups and hazards"></canvas></div><div class="flight-readouts"><div id="level-mission" hidden></div><div id="side" class="side-badge"></div><div id="powerups" class="powerup-hud"></div></div><div class="touch-actions"><button id="left" aria-label="Move left">&#8592;<small>LEFT</small></button><button id="right" aria-label="Move right">&#8594;<small>RIGHT</small></button><button id="jump" aria-label="Jump">↑<small>JUMP</small></button><button id="duck" aria-label="Duck">↓<small>DUCK</small></button><button id="gravity" aria-label="Switch gravity">⇅<small>GRAVITY</small></button></div><div class="bottom-hint">SWIPE TO STEER · ↑ JUMP · ↓ DUCK</div></div><section id="panel" class="panel"></section><div id="splash" role="status"><img class="splash-app-logo" src="${appLogo}" alt="Sky Ride" width="280" height="280"><p>RIDE THE SKY. DEFY GRAVITY.</p><div class="loading-track"></div><small>ENTERING CLOUD KINGDOM</small></div></div>`;
+    this.minimap = new Minimap(
+      root.querySelector<HTMLCanvasElement>('#minimap')!,
+    );
+    root.addEventListener('click', (event) => {
+      if (
+        event.target instanceof Element &&
+        event.target.closest('button:not(:disabled)')
+      )
+        feedback('menu');
+    });
     this.panel = root.querySelector('#panel')!;
     this.bind('#pause', () => this.onPause(), root);
     this.bind('#left', () => this.onAction('left'), root);
@@ -193,6 +227,14 @@ export class Screen {
   }
   update(s: Snapshot): void {
     this.snapshot = s;
+    if (s.status === 'running') {
+      this.root
+        .querySelector('#minimap')
+        ?.setAttribute(
+          'aria-label',
+          `Upcoming track and hazards. Travelled ${Math.floor(s.distance)} metres.`,
+        );
+    }
     const level =
       this.levelIndex === undefined ? undefined : LEVELS[this.levelIndex];
     const mission = this.root.querySelector<HTMLElement>('#level-mission')!;
@@ -235,7 +277,7 @@ export class Screen {
         ],
       )}${this.levelReward ? `<p>${this.levelReward.coins} reward coins, ${this.levelReward.crystals} crystals</p><p>${this.levelReward.missionComplete ? 'Bonus mission complete' : 'Bonus mission available on replay'}</p>` : ''}${this.crashed && this.checkpointDistance ? button('checkpoint', 'Retry from checkpoint', true) : ''}${this.levelReward && (this.levelIndex ?? 0) + 1 < LEVELS.length ? button('next-level', 'Next level', true) : ''}${button('restart', 'RIDE AGAIN', !this.levelReward)}${button('home', 'Home')}</div>`;
     } else if (this.page === 'home') {
-      this.panel.innerHTML = `<div class="menu-top"><span class="balance">● ${this.coinBalance} <i>◆ ${this.crystalBalance}</i></span>${button('settings', '⚙ Settings')}</div><div class="home-title"><p class="eyebrow">SKY HOVERBOARD ADVENTURE</p><h1 class="logo" tabindex="-1"><img class="menu-app-logo" src="${appLogo}" alt="" width="48" height="48">SKY <em>RIDE</em></h1><p>Ride the Sky. Defy Gravity.</p></div><div class="hero-space" aria-label="Animated Zephyr and hoverboard preview"></div><div class="home-bottom"><p class="pilot-label">${characters[p.character]} <span> / ${BOARD_NAMES[s.progress.board]}</span></p>${button('start', 'PLAY · START RIDE', true)}${button('levels', 'Level mode')}${button('environments', `${environments[p.environment]} ›`)}<nav class="menu-grid">${button('boards', '◈ Garage')}${button('characters', '◇ Riders')}${button('daily', '◷ Daily challenges')}${button('achievements', '★ Achievements')}${button('statistics', '↗ Statistics')}${button('tutorial', '⇅ Tutorial')}</nav><p class="offline">OFFLINE ADVENTURE · BEST ${s.progress.best.toLocaleString()}</p></div>`;
+      this.panel.innerHTML = `<div class="menu-top"><span class="balance">● ${this.coinBalance} <i>◆ ${this.crystalBalance}</i></span>${button('settings', 'Settings')}</div><div class="home-title"><p class="eyebrow">SKY HOVERBOARD ADVENTURE</p><h1 class="logo" tabindex="-1"><img class="menu-app-logo" src="${appLogo}" alt="" width="48" height="48">SKY <em>RIDE</em></h1><p>Ride the Sky. Defy Gravity.</p></div><div class="hero-space" aria-label="Animated rider and hoverboard preview"></div><div class="home-bottom"><p class="pilot-label">${characters[p.character]} <span> / ${BOARD_NAMES[s.progress.board]}</span></p>${button('start', 'PLAY · START RIDE', true)}${button('levels', 'Level mode')}${button('environments', `${environments[p.environment]} ›`)}<nav class="menu-grid">${button('boards', 'Garage')}${button('characters', 'Riders')}${button('daily', 'Daily challenges')}${button('achievements', 'Achievements')}${button('statistics', 'Statistics')}${button('tutorial', 'Tutorial')}</nav><p class="offline">OFFLINE ADVENTURE · BEST ${s.progress.best.toLocaleString()}</p></div>`;
     } else if (this.page === 'levels') {
       const completed = this.saveData?.completedLevels ?? 0;
       this.panel.innerHTML = `${header('LEVEL MODE')}<div class="content">${LEVELS.map(
@@ -279,7 +321,7 @@ export class Screen {
         : environment
           ? (this.saveData?.selectedEnvironment ?? 0)
           : (this.saveData?.selectedCharacter ?? 0);
-      this.panel.innerHTML = `${header(board ? 'HOVERBOARD GARAGE' : environment ? 'CHOOSE YOUR WORLD' : 'CHOOSE YOUR RIDER')}<div class="preview-stage" role="region" aria-label="Rotatable 3D preview" tabindex="0"><span>DRAG TO ROTATE · ← →</span></div><div class="selection-bottom"><div class="rotation">${button('rotate-left', '↶ Rotate left')}${button('rotate-right', 'Rotate right ↷')}</div><p class="eyebrow">${board ? 'SCULPTED FOR THE SKY' : 'SKY RIDERS · SAME SKILL, NEW STYLE'}</p><div class="choices">${(board
+      this.panel.innerHTML = `${header(board ? 'HOVERBOARD GARAGE' : environment ? 'CHOOSE YOUR WORLD' : 'CHOOSE YOUR RIDER')}<div class="preview-stage" role="region" aria-label="Rotatable 3D preview" tabindex="0"><span>DRAG TO ROTATE · ← →</span></div><div class="selection-bottom"><div class="rotation">${button('rotate-left', '↶ Rotate left')}${button('rotate-right', 'Rotate right ↷')}</div><p class="eyebrow">${board ? 'SCULPTED FOR THE SKY' : environment ? 'FLIGHT ROUTES' : 'RIDER ROSTER'}</p><div class="choices">${(board
         ? items
         : items
       )
@@ -290,7 +332,16 @@ export class Screen {
         })
         .join(
           '',
-        )}</div><p class="muted">${board ? `Coin balance: ${this.coinBalance} · Earn coins on your next ride.` : environment ? ENVIRONMENTS[this.previewItem]?.description : 'Unlock a rider or choose an alternate flight suit.'}</p></div>`;
+        )}</div><p class="muted">${board ? `Coin balance: ${this.coinBalance} · Earn coins on your next ride.` : environment ? ENVIRONMENTS[this.previewItem]?.description : RIDERS[this.previewItem]?.bio}</p></div>`;
+      const choices = this.panel.querySelector<HTMLElement>('.choices')!;
+      const current = choices.querySelector<HTMLElement>(
+        '[aria-pressed="true"]',
+      );
+      if (current)
+        choices.scrollLeft =
+          current.offsetLeft -
+          choices.offsetLeft -
+          (choices.clientWidth - current.offsetWidth) / 2;
       this.panel.querySelectorAll<HTMLButtonElement>('[data-choice]').forEach(
         (b) =>
           (b.onclick = () => {

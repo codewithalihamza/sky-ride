@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { LEVELS } from '../../src/gameplay/levels';
 
 test('endless launches safely and level mode saves first clear and daily gift', async ({
   page,
@@ -17,12 +18,15 @@ test('endless launches safely and level mode saves first clear and daily gift', 
   await page.getByRole('button', { name: 'Level mode' }).click();
   await expect(
     page.getByRole('button', { name: 'Locked', exact: true }),
-  ).toHaveCount(4);
+  ).toHaveCount(LEVELS.length - 1);
   await page.getByRole('button', { name: 'Start level' }).click();
   await expect(page.locator('#level-mission')).toContainText(
     'Checkpoint saved',
     { timeout: 15_000 },
   );
+  const mission = await page.locator('#level-mission').boundingBox();
+  const gravity = await page.locator('#side').boundingBox();
+  expect(gravity!.y).toBeGreaterThanOrEqual(mission!.y + mission!.height);
   await page.screenshot({ path: info.outputPath('level-checkpoint.png') });
   await expect(
     page.getByRole('heading', { name: 'LEVEL COMPLETE' }),
@@ -41,9 +45,20 @@ test('endless launches safely and level mode saves first clear and daily gift', 
   await expect(page.getByRole('heading', { name: 'RIDE ENDED' })).toBeVisible({
     timeout: 10_000,
   });
+  await page.evaluate(() => {
+    const hud = document.querySelector<HTMLElement>('#play-ui')!;
+    const mission = hud.querySelector<HTMLElement>('#level-mission')!;
+    const observer = new MutationObserver(() => {
+      if (hud.hidden) return;
+      document.documentElement.dataset.retryMission = mission.textContent ?? '';
+      observer.disconnect();
+    });
+    observer.observe(hud, { attributes: true, attributeFilter: ['hidden'] });
+  });
   await page.getByRole('button', { name: 'Retry from checkpoint' }).click();
-  await expect(page.locator('#level-mission')).toContainText(
-    /Neon Circuit .* 9[6-9]\/192 m/,
+  await expect(page.locator('html')).toHaveAttribute(
+    'data-retry-mission',
+    /Neon Circuit .* 96\/192 m/,
   );
   await expect(
     page.getByRole('heading', { name: 'LEVEL COMPLETE' }),
@@ -53,7 +68,7 @@ test('endless launches safely and level mode saves first clear and daily gift', 
   await expect(page.getByRole('button', { name: 'Replay' })).toHaveCount(2);
   await expect(
     page.getByRole('button', { name: 'Locked', exact: true }),
-  ).toHaveCount(2);
+  ).toHaveCount(LEVELS.length - 3);
   await page.locator('#back').click();
   await page.getByRole('button', { name: /Daily challenges/ }).click();
   await page.getByRole('button', { name: 'Claim daily gift' }).click();

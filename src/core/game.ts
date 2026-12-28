@@ -220,7 +220,12 @@ export class Game {
       this.world.previewRotation += amount;
     };
     this.screen.onPage = (page) => {
-      this.world.previewMode = page === 'boards' ? 'board' : 'rider';
+      this.world.previewMode =
+        page === 'boards'
+          ? 'board'
+          : page === 'environments'
+            ? 'environment'
+            : 'rider';
       if (page !== 'environments')
         this.world.configure(
           this.screen.profile.character,
@@ -621,8 +626,12 @@ export class Game {
   ): void => {
     if (this.status !== 'running') return;
     if (item.kind === 'crystal') this.runCrystals++;
-    if (item.kind === 'coin' || item.kind === 'crystal') {
-      const value = item.kind === 'crystal' ? (item.value ?? 5) : 1;
+    if (
+      item.kind === 'coin' ||
+      item.kind === 'crystal' ||
+      item.kind === 'reward-box'
+    ) {
+      const value = item.value ?? 1;
       this.runCoins += value;
       this.bonusScore +=
         scoreWithCombo(
@@ -633,7 +642,13 @@ export class Game {
         value * 25;
       this.combo = Math.min(8, this.combo + 1);
       this.comboRemaining = 2.8;
-      feedback(item.kind === 'crystal' ? 'crystal' : 'coin');
+      feedback(
+        item.kind === 'reward-box'
+          ? 'reward'
+          : item.kind === 'crystal'
+            ? 'crystal'
+            : 'coin',
+      );
     } else if (item.kind === 'powerup' && item.powerUp) {
       this.powerups = collectPowerUp(this.powerups, item.powerUp);
       feedback('powerup');
@@ -744,6 +759,15 @@ export class Game {
           this.hudTime %= 0.1;
           this.screen.update(this.snapshot());
           this.screen.setPowerups(this.powerups, this.combo);
+          this.screen.minimap.draw(
+            this.world.segments,
+            this.distance,
+            this.motion.lanePosition,
+            this.side,
+            this.screen.levelIndex === undefined
+              ? undefined
+              : LEVELS[this.screen.levelIndex]?.distance,
+          );
           const { zone, obstacles } = this.world.getGravityWindow(
             this.distance,
             this.lane,

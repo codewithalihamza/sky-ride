@@ -67,7 +67,7 @@ export class World {
   };
   contextAvailable = true;
   onContextChange: (available: boolean) => void = () => undefined;
-  previewMode: 'rider' | 'board' = 'rider';
+  previewMode: 'rider' | 'board' | 'environment' = 'rider';
   shieldActive = false;
   private effectsEnabled = true;
   private readonly energyRing: THREE.Mesh;
@@ -329,18 +329,7 @@ export class World {
     this.setCharacter(character);
   }
   setCharacter(character: number): void {
-    const aster = character === 3 || character === 4;
-    this.rig.jacket.color.setHex(
-      [0x151d2e, 0xc75116, 0x632ab1, 0x164c4d, 0xb03569][character] ?? 0x151d2e,
-    );
-    this.rig.hairMaterial.color.setHex(aster ? 0x272147 : 0x0967c2);
-    this.rig.skin.color.setHex(aster ? 0x9b584f : 0xd99770);
-    this.rig.hair.scale.set(
-      aster ? 0.86 : 1,
-      aster ? 1.14 : 1,
-      aster ? 0.78 : 1,
-    );
-    this.rig.head.scale.set(aster ? 0.94 : 1, aster ? 1.04 : 1, 1);
+    this.rig.setDesign(character);
   }
   showRider(): void {
     for (const child of this.rider.children) child.visible = true;
@@ -462,7 +451,7 @@ export class World {
     const segment = createTrackSegment(
       plan,
       this.segmentPool.acquire(() => new THREE.Group()),
-      environmentConfig(this.environment).track,
+      environmentConfig(this.environment),
       this.finishDistance === plan.index * SEGMENT_LENGTH
         ? 'finish'
         : this.finishDistance === plan.index * SEGMENT_LENGTH * 2
@@ -617,9 +606,13 @@ export class World {
         side * jump * 0.22,
       dt,
       this.reducedMotion ? 14 : speed,
-      this.reducedMotion ? 0 : this.elapsed,
-      0,
       side,
+      trackCenterAt(distance + 23),
+      THREE.MathUtils.clamp(
+        trackHeightAt(distance + 20) - trackHeightAt(distance),
+        -3,
+        3,
+      ),
     );
     const desiredRoll = side === 1 ? 0 : Math.PI;
     this.gravityRoll = this.reducedMotion
@@ -665,6 +658,8 @@ export class World {
       this.ambienceTime += dt;
     this.sky.update(this.ambienceTime, distance);
     if (preview) {
+      for (const child of this.rider.children)
+        child.visible = this.previewMode !== 'environment';
       animateRider(
         this.rig,
         0,
@@ -706,7 +701,15 @@ export class World {
         dt,
       );
       this.camera.lookAt(0, 0.7, -22);
-      if (!this.cinematic) {
+      if (this.previewMode === 'environment') {
+        const sweep = Math.sin(
+          this.previewRotation +
+            (this.reducedMotion ? 0 : this.ambienceTime * 0.26),
+        );
+        this.camera.position.set(sweep * 5.4, 7.9, 13.5);
+        this.camera.lookAt(sweep * 3, -0.15, -30);
+      }
+      if (!this.cinematic && this.previewMode !== 'environment') {
         for (const child of this.rider.children)
           child.visible =
             this.previewMode !== 'board' || child === this.rig.boardRoot;

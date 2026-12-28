@@ -1,3 +1,4 @@
+import { createTerrain } from './terrain';
 import { createForest } from './forest';
 import * as THREE from 'three';
 import { createClouds } from './clouds';
@@ -191,36 +192,6 @@ function neonCity(parent: THREE.Group): void {
   }
 }
 
-function sunsetValley(parent: THREE.Group): void {
-  for (let i = 0; i < 14; i++)
-    floatingRock(
-      parent,
-      (i % 2 ? 1 : -1) * (8 + (i % 4) * 4),
-      -4 + (i % 3) * 3.8,
-      -14 - i * 9.3,
-      2.2 + (i % 4) * 0.48,
-      0x715069,
-      i * 1.73,
-    );
-  const sun = new THREE.Mesh(
-    new THREE.SphereGeometry(5.2, 20, 14),
-    new THREE.MeshBasicMaterial({ color: 0xffc26b }),
-  );
-  sun.position.set(-17, 15, -102);
-  parent.add(sun);
-  const halo = new THREE.Mesh(
-    new THREE.CircleGeometry(8, 32),
-    new THREE.MeshBasicMaterial({
-      color: 0xff985d,
-      transparent: true,
-      opacity: 0.3,
-      side: THREE.DoubleSide,
-    }),
-  );
-  halo.position.set(-17, 15, -101.7);
-  parent.add(halo);
-}
-
 function frozenHeights(parent: THREE.Group, particleCount: number): () => void {
   for (let i = 0; i < 15; i++)
     floatingRock(
@@ -295,7 +266,9 @@ function ambientParticles(
   parent: THREE.Group,
   color: number,
   count: number,
+  motion: 'drift' | 'sand' | 'rain' = 'drift',
 ): (time: number) => void {
+  if (count === 0) return () => undefined;
   const points = new THREE.InstancedMesh(
     new THREE.SphereGeometry(0.035, 5, 4),
     new THREE.MeshBasicMaterial({
@@ -308,28 +281,41 @@ function ambientParticles(
   );
   points.userData.qualityMaxInstances = count;
   const dummy = new THREE.Object3D();
-  for (let i = 0; i < count; i++) {
-    dummy.position.set(
-      (((i * 19) % 47) - 23) * 0.7,
-      ((i * 13) % 24) * 0.62 - 3,
-      -((i * 29) % 120),
-    );
-    dummy.scale.setScalar(0.7 + (i % 4) * 0.35);
-    dummy.updateMatrix();
-    points.setMatrixAt(i, dummy.matrix);
-  }
-  parent.add(points);
-  return (time) => {
-    for (let i = 0; i < count; i++) {
-      points.getMatrixAt(i, dummy.matrix);
-      dummy.matrix.decompose(dummy.position, dummy.quaternion, dummy.scale);
-      dummy.position.y += Math.sin(time * 0.6 + i) * 0.0018;
-      dummy.position.x += Math.cos(time * 0.4 + i * 0.3) * 0.0012;
+  const animate = (time: number): void => {
+    for (let i = 0; i < points.count; i++) {
+      const x = (((i * 19) % 47) - 23) * 0.7;
+      const y = ((i * 13) % 24) * 0.62;
+      if (motion === 'rain') {
+        dummy.position.set(
+          x + Math.sin(i) * 1.8,
+          ((((y - time * 14) % 18) + 18) % 18) - 4,
+          -((i * 29) % 95),
+        );
+        dummy.scale.set(0.42, 5.7, 0.42);
+        dummy.rotation.z = -0.19;
+      } else if (motion === 'sand') {
+        dummy.position.set(
+          ((x + 18 + time * 4.5) % 36) - 18,
+          y * 0.49 - 3,
+          -((i * 29) % 115),
+        );
+        dummy.scale.set(2.1, 0.72, 0.76);
+      } else {
+        dummy.position.set(
+          x + Math.cos(time * 0.7 + i) * 0.64,
+          y - 3 + Math.sin(time + i) * 0.42,
+          -((i * 29) % 120),
+        );
+        dummy.scale.setScalar(0.7 + (i % 4) * 0.35);
+      }
       dummy.updateMatrix();
       points.setMatrixAt(i, dummy.matrix);
     }
     points.instanceMatrix.needsUpdate = true;
   };
+  animate(0);
+  parent.add(points);
+  return animate;
 }
 
 export function createSky(scene: THREE.Scene, environment = 0): SkyEnvironment {
@@ -365,6 +351,7 @@ export function createSky(scene: THREE.Scene, environment = 0): SkyEnvironment {
   );
   fill.position.set(22, 10, -5);
   scene.add(fill);
+  let followTerrain: (time: number, distance: number) => void = () => undefined;
   let update: (time: number, distance: number) => void = () => undefined;
   if (config.decorations === 'cloud-kingdom') {
     const updateClouds = createClouds(group);
@@ -389,18 +376,24 @@ export function createSky(scene: THREE.Scene, environment = 0): SkyEnvironment {
       updateGlints(time);
       updateTraffic(time);
     };
-  } else if (config.decorations === 'sunset-valley') {
-    sunsetValley(group);
-    const updateHaze = ambientParticles(
+  } else if (
+    config.decorations === 'river-valley' ||
+    config.decorations === 'modern-city' ||
+    config.decorations === 'desert-safari' ||
+    config.decorations === 'jungle-adventure'
+  ) {
+    followTerrain = createTerrain(group, config.decorations);
+    followTerrain(0, 0);
+    update = ambientParticles(
       group,
       config.particles.color,
       config.particles.count,
+      config.decorations === 'jungle-adventure'
+        ? 'rain'
+        : config.decorations === 'desert-safari'
+          ? 'sand'
+          : 'drift',
     );
-    const updateTraffic = createTraffic(group);
-    update = (time) => {
-      updateHaze(time);
-      updateTraffic(time);
-    };
   } else if (config.decorations === 'sky-forest') {
     createForest(group);
     createMountains(group);
@@ -453,6 +446,7 @@ export function createSky(scene: THREE.Scene, environment = 0): SkyEnvironment {
       });
     },
     update: (time, distance) => {
+      followTerrain(time, distance);
       if (motionEnabled) update(time, distance);
     },
     dispose: () => {

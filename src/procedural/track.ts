@@ -23,6 +23,15 @@ export interface Segment {
   gravityZone?: GravityZone;
 }
 
+function combine(parts: THREE.BufferGeometry[]): THREE.BufferGeometry {
+  const alternate = parts.some((part) => !part.index)
+    ? parts.map((part) => (part.index ? part.toNonIndexed() : part))
+    : parts;
+  const result = mergeGeometries(alternate)!;
+  for (const part of new Set([...parts, ...alternate])) part.dispose();
+  return result;
+}
+
 const materialCache = new Map<string, THREE.Material>();
 const geometryCache = new Map<string, THREE.BufferGeometry>();
 function sharedGeometry<T extends THREE.BufferGeometry>(
@@ -122,12 +131,12 @@ function ribbon(
 export function createTrackSegment(
   index: number | SegmentPlan,
   reusable?: THREE.Group,
-  appearance?: EnvironmentConfig['track'],
+  appearance?: EnvironmentConfig,
   marker?: 'checkpoint' | 'finish',
 ): Segment {
   const plan = typeof index === 'number' ? createSegmentPlan(index) : index;
   const segmentIndex = plan.index;
-  const palette = appearance ?? {
+  const palette = appearance?.track ?? {
     edge: 0x29c5c6,
     center: 0xffae4d,
     deck: 0x896850,
@@ -392,34 +401,89 @@ export function createTrackSegment(
         z + 0.15,
       );
     }
-  } else if (plan.arch) {
-    const h = trackHeightAt(segmentIndex * SEGMENT_LENGTH);
-    for (const x of [-4.6, 4.6]) {
+  } else if (
+    plan.arch ||
+    (segmentIndex > 1 &&
+      segmentIndex % 9 === 4 &&
+      appearance &&
+      [
+        'modern-city',
+        'jungle-adventure',
+        'desert-safari',
+        'river-valley',
+      ].includes(appearance.decorations))
+  ) {
+    const urban =
+      appearance?.decorations === 'modern-city' ||
+      appearance?.decorations === 'neon-city';
+    const monument =
+      appearance?.decorations === 'jungle-adventure' ||
+      appearance?.decorations === 'desert-safari';
+    const tunnel = urban || monument;
+    for (const z of tunnel ? [-3.8, 0, 3.8] : [0]) {
+      const distance = segmentDistance(segmentIndex, z);
+      const h = trackHeightAt(distance);
+      const center = trackCenterAt(distance);
+      for (const x of [-4.45, 4.45]) {
+        const width = monument ? 0.84 : tunnel ? 0.43 : 0.25;
+        mesh(
+          new THREE.BoxGeometry(width, 7, 0.62),
+          metal,
+          group,
+          center + x,
+          h + 2.2,
+          z,
+        );
+        mesh(
+          new THREE.BoxGeometry(width * 0.58, 0.78, 0.12),
+          energy,
+          group,
+          center + x,
+          h + 3.9,
+          z + 0.35,
+        );
+        mesh(
+          new THREE.BoxGeometry(width + 0.43, 0.42, 0.93),
+          deck,
+          group,
+          center + x,
+          h + 5.3,
+          z,
+        );
+      }
       mesh(
-        new THREE.CylinderGeometry(0.14, 0.22, 3.6, 8),
-        metal,
+        new THREE.BoxGeometry(9.35, monument ? 0.55 : 0.29, 0.67),
+        deck,
         group,
-        x + trackCenterAt(segmentIndex * SEGMENT_LENGTH),
-        h + 0.9,
-        0,
+        center,
+        h + 5.72,
+        z,
       );
       mesh(
-        new THREE.SphereGeometry(0.24, 8, 6),
+        new THREE.BoxGeometry(6.2, 0.078, 0.69),
         energy,
         group,
-        x + trackCenterAt(segmentIndex * SEGMENT_LENGTH),
-        h + 2.7,
-        0,
+        center,
+        h + 5.57,
+        z,
       );
     }
-    mesh(
-      new THREE.BoxGeometry(9.1, 0.16, 0.18),
-      metal,
-      group,
-      trackCenterAt(segmentIndex * SEGMENT_LENGTH),
-      h + 2.7,
-      0,
-    );
+  }
+  if (plan.template === 'narrow-bridge' || plan.template === 'broken-bridge') {
+    for (const x of [-4.18, 4.18]) {
+      ribbon(segmentIndex, x - 0.09, x + 0.09, 0.69, metal, group);
+      for (const z of [-4.8, 0, 4.8]) {
+        const distance = segmentDistance(segmentIndex, z);
+        mesh(
+          new THREE.CylinderGeometry(0.09, 0.15, 0.67, 7),
+          metal,
+          group,
+          x + trackCenterAt(distance),
+          trackHeightAt(distance) - 0.6,
+          z,
+        );
+      }
+    }
   }
   const pendingItems: {
     data: TrackItem;
@@ -449,35 +513,131 @@ export function createTrackSegment(
     let material: THREE.Material;
     let key: string;
     if (data.kind === 'coin') {
-      key = 'coin';
-      geometry = sharedGeometry(
-        key,
-        () => new THREE.TorusGeometry(0.35, 0.11, 7, 12),
-      );
+      key = 'minted-coin';
+      geometry = sharedGeometry(key, () => {
+        const disc = new THREE.CylinderGeometry(0.36, 0.36, 0.12, 24).rotateX(
+          Math.PI / 2,
+        );
+        const rim = new THREE.TorusGeometry(0.31, 0.027, 6, 24);
+        const stamp = new THREE.OctahedronGeometry(0.188).scale(0.82, 1, 0.24);
+        const shapes = [
+          disc,
+          rim.clone().translate(0, 0, 0.064),
+          rim.clone().translate(0, 0, -0.064),
+          stamp.clone().translate(0, 0, 0.061),
+          stamp.clone().translate(0, 0, -0.061),
+        ];
+        rim.dispose();
+        stamp.dispose();
+        return combine(shapes);
+      });
       material = gold;
-      item.rotation.y = Math.PI / 2;
+      item.rotation.y = Math.PI / 4;
     } else if (data.kind === 'crystal') {
-      key = 'crystal';
-      geometry = sharedGeometry(
-        key,
-        () => new THREE.IcosahedronGeometry(0.38, 1),
+      key = 'cut-diamond';
+      geometry = sharedGeometry(key, () => {
+        const outline = [
+          new THREE.Vector2(0, -0.53),
+          new THREE.Vector2(0.39, 0.05),
+          new THREE.Vector2(0.24, 0.29),
+          new THREE.Vector2(0, 0.29),
+        ];
+        const lathe = new THREE.LatheGeometry(outline, 7);
+        const diamond = lathe.toNonIndexed();
+        lathe.dispose();
+        diamond.deleteAttribute('normal');
+        diamond.computeVertexNormals();
+        return diamond;
+      });
+      material = standard(0x74fdeb, 0.17, 0.29);
+    } else if (data.kind === 'reward-box') {
+      key = 'reward-box';
+      geometry = sharedGeometry(key, () =>
+        combine([
+          new THREE.BoxGeometry(0.65, 0.51, 0.62),
+          new THREE.BoxGeometry(0.73, 0.13, 0.7).translate(0, 0.25, 0),
+          new THREE.BoxGeometry(0.12, 0.59, 0.655),
+          new THREE.TorusGeometry(0.108, 0.036, 7, 12).translate(
+            -0.108,
+            0.39,
+            0,
+          ),
+          new THREE.TorusGeometry(0.108, 0.036, 7, 12).translate(
+            0.108,
+            0.39,
+            0,
+          ),
+        ]),
       );
-      material = basic(0x73fff3);
-      item.scale.set(0.85, 1.3, 0.85);
+      material = standard(0xffa54c, 0.32, 0.35);
     } else if (data.kind === 'powerup') {
+      const powerUp = data.powerUp ?? 'shield';
       const colors = {
         magnet: 0xff6db3,
         shield: 0x75fff1,
         speed: 0xffa53b,
         'double-score': 0xffe26e,
       };
-      const color = colors[data.powerUp ?? 'shield'];
-      key = `powerup:${color}`;
-      geometry = sharedGeometry(
-        key,
-        () => new THREE.IcosahedronGeometry(0.48, 1),
-      );
-      material = basic(color, 1, true);
+      const color = colors[powerUp];
+      key = `powerup:${powerUp}`;
+      geometry = sharedGeometry(key, () => {
+        if (powerUp === 'magnet')
+          return combine([
+            new THREE.TorusGeometry(0.29, 0.11, 8, 18, Math.PI).rotateZ(
+              Math.PI,
+            ),
+            ...[-1, 1].map((side) =>
+              new THREE.BoxGeometry(0.235, 0.22, 0.23).translate(
+                side * 0.29,
+                0.075,
+                0,
+              ),
+            ),
+          ]);
+        if (powerUp === 'shield') {
+          const crest = new THREE.Shape();
+          crest.moveTo(0, -0.5);
+          crest.quadraticCurveTo(-0.46, -0.29, -0.44, 0.31);
+          crest.quadraticCurveTo(-0.16, 0.34, 0, 0.45);
+          crest.quadraticCurveTo(0.16, 0.34, 0.44, 0.31);
+          crest.quadraticCurveTo(0.46, -0.29, 0, -0.5);
+          return new THREE.ExtrudeGeometry(crest, {
+            depth: 0.07,
+            bevelEnabled: true,
+            bevelSize: 0.054,
+            bevelThickness: 0.054,
+            bevelSegments: 2,
+            steps: 1,
+          });
+        }
+        if (powerUp === 'speed') {
+          const bolt = new THREE.Shape();
+          bolt.moveTo(0.16, 0.52);
+          for (const [x, y] of [
+            [-0.31, -0.02],
+            [-0.046, -0.02],
+            [-0.15, -0.5],
+            [0.34, 0.11],
+            [0.073, 0.11],
+            [0.16, 0.52],
+          ])
+            bolt.lineTo(x, y);
+          return new THREE.ExtrudeGeometry(bolt, {
+            depth: 0.12,
+            bevelEnabled: true,
+            bevelSize: 0.024,
+            bevelThickness: 0.028,
+            bevelSegments: 2,
+            steps: 1,
+          });
+        }
+        return combine([
+          new THREE.TorusGeometry(0.3, 0.062, 8, 18),
+          new THREE.BoxGeometry(0.6, 0.115, 0.14).rotateZ(Math.PI / 4),
+          new THREE.BoxGeometry(0.6, 0.115, 0.14).rotateZ(-Math.PI / 4),
+        ]);
+      });
+      material = standard(color, 0.24, 0.27);
     } else {
       const obstacle = data.obstacle ?? 'energy-barrier';
       if (obstacle === 'rotating-gate') {
@@ -508,7 +668,18 @@ export function createTrackSegment(
             : obstacle === 'low-barrier'
               ? 0.42
               : 0.82;
-        const color = obstacle === 'gravity-obstacle' ? 0xc879ff : 0xff648d;
+        const frame = appearance?.decorations;
+        const stone = frame === 'desert-safari' || frame === 'jungle-adventure';
+        const industrial =
+          frame === 'modern-city' || frame === 'frozen-heights';
+        const color =
+          obstacle === 'gravity-obstacle'
+            ? 0xc879ff
+            : stone
+              ? 0xd8804d
+              : industrial
+                ? 0xf59b45
+                : 0xff648d;
         key = `barrier:${height}:${color}`;
         if (obstacle === 'bridge-gap') {
           key = 'gap-beacons';
@@ -528,7 +699,18 @@ export function createTrackSegment(
         } else {
           geometry = sharedGeometry(key, () => {
             const parts = [
-              new THREE.BoxGeometry(1.68, 0.23, 0.32).translate(0, height, 0),
+              new THREE.BoxGeometry(
+                1.68,
+                stone ? 0.31 : 0.23,
+                stone ? 0.55 : 0.32,
+              ).translate(0, height, 0),
+              ...[-0.54, 0, 0.54].map((x) =>
+                new THREE.BoxGeometry(0.18, 0.21, 0.18).translate(
+                  x,
+                  height,
+                  0.18,
+                ),
+              ),
               ...[-0.78, 0.78].map((x) =>
                 new THREE.BoxGeometry(0.15, height, 0.22).translate(
                   x,

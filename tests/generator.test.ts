@@ -95,12 +95,7 @@ describe('deterministic endless track generation', () => {
           segment.items.filter((item) => item.kind === 'powerup').length,
         ).toBeLessThanOrEqual(1);
         expect(segment.collectibleSpawnPoints.length).toBe(
-          segment.items.filter(
-            (item) =>
-              item.kind === 'coin' ||
-              item.kind === 'crystal' ||
-              item.kind === 'powerup',
-          ).length,
+          segment.items.filter((item) => item.kind !== 'hazard').length,
         );
       }
     }

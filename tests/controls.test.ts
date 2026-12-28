@@ -54,7 +54,7 @@ describe('mobile control preferences and rider stability', () => {
     const camera = new THREE.PerspectiveCamera(58);
     for (let i = 0; i < 180; i++) {
       animateRider(rig, 0, -1.58, -1, i / 60, 1 / 60, 0, 'hoverboarding');
-      updateCamera(camera, 0, -1.58, 1 / 60, 13, 0, 0, -1);
+      updateCamera(camera, 0, -1.58, 1 / 60, 13, -1);
     }
     expect(
       new THREE.Vector3(0, 0, 1).applyEuler(rig.group.rotation).z,

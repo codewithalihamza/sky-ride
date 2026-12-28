@@ -11,7 +11,7 @@ export type ObstacleKind =
   | 'gravity-obstacle'
   | 'bridge-gap';
 export interface TrackItem {
-  kind: ItemKind | 'crystal' | 'powerup';
+  kind: ItemKind | 'crystal' | 'powerup' | 'reward-box';
   lane: number;
   side: Side;
   z: number;

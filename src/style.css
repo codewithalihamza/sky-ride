@@ -281,16 +281,22 @@ small {
   padding: 8px;
   width: 48px;
 }
-.powerup-hud {
+.flight-readouts {
   position: absolute;
   z-index: 2;
-  top: calc(env(safe-area-inset-top) + 122px);
-  left: 16px;
-  right: 16px;
+  top: calc(env(safe-area-inset-top) + 65px);
+  left: 9px;
+  right: 9px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 7px;
+  pointer-events: none;
+}
+.powerup-hud {
   display: flex;
   gap: 5px;
   flex-wrap: wrap;
-  pointer-events: none;
 }
 .powerup-hud span {
   background: #102a40c9;
@@ -300,9 +306,7 @@ small {
   padding: 6px;
 }
 .side-badge {
-  position: absolute;
-  top: calc(env(safe-area-inset-top) + 88px);
-  left: 18px;
+  margin-left: 5px;
   color: #8dfff0;
   font-size: 10px;
   letter-spacing: 1px;
@@ -814,17 +818,115 @@ progress {
 }
 
 #level-mission:not([hidden]) {
-  position: absolute;
-  top: calc(env(safe-area-inset-top) + 100px);
-  left: 50%;
-  transform: translateX(-50%);
-  width: max-content;
-  max-width: calc(100% - 22px);
-  padding: 5px 10px;
-  border-radius: 10px;
+  max-width: calc(100% - 72px);
+  padding: 5px 9px;
+  border-radius: 9px;
   background: #102638e8;
   color: #efffff;
-  font-size: 0.7rem;
-  text-align: center;
-  pointer-events: none;
+  font-size: 0.68rem;
+  line-height: 1.22;
+}
+
+/* Compact flight instruments and tactile menu panels. */
+.hud {
+  align-items: flex-start;
+  gap: 4px;
+  left: 9px;
+  right: 9px;
+}
+.hud > div {
+  min-width: 0;
+  padding: 6px 5px;
+  border-radius: 9px;
+  background: linear-gradient(160deg, #102f4de8, #101c36dc);
+  backdrop-filter: none;
+}
+.hud strong {
+  font-size: clamp(12px, 3.9vw, 17px);
+  white-space: nowrap;
+}
+.hud small {
+  font-size: 8px;
+  letter-spacing: 0.35px;
+}
+.hud #pause {
+  flex: 0 0 38px;
+  width: 38px;
+  padding: 7px;
+  min-height: 44px;
+}
+#minimap {
+  width: 66px;
+  height: 73px;
+  border: 1px solid #79e9e780;
+  border-radius: 10px 3px 10px 3px;
+  background: #091d34ea;
+  box-shadow:
+    inset 0 0 12px #26b2c32c,
+    0 3px 7px #0b1d3d55;
+}
+.secondary,
+.choices button,
+.rotation button,
+.hud #pause {
+  border: 1px solid #68d7e77a;
+  border-bottom: 3px solid #081423;
+  border-radius: 13px 4px 13px 4px;
+  background:
+    repeating-linear-gradient(127deg, #c5fbff05 0 1px, transparent 1px 7px),
+    linear-gradient(158deg, #255a72, #16284b 68%, #151c39);
+  box-shadow:
+    inset 0 1px #c0f6ff40,
+    0 3px 8px #08132960;
+}
+.secondary:active,
+.primary:active,
+.choices button:active,
+.hud #pause:active {
+  transform: translateY(2px) scale(0.98);
+  filter: brightness(1.22);
+}
+.choices {
+  display: flex;
+  overflow-x: auto;
+  scrollbar-width: thin;
+  scrollbar-color: #4adcd8 #162841;
+  padding: 3px 2px 8px;
+}
+.choices button {
+  flex: 0 0 min(42%, 142px);
+  min-height: 55px;
+  padding: 8px;
+}
+.choices strong {
+  display: block;
+}
+.choices small {
+  margin-top: 5px;
+}
+.selection-bottom .muted {
+  min-height: 2.5em;
+  margin-block: 7px;
+}
+.button-icon {
+  width: 1.25em;
+  height: 1.25em;
+  display: inline-block;
+  vertical-align: -0.25em;
+  margin-inline-end: 0.32em;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+#pause .button-icon {
+  margin: 0;
+}
+@media (prefers-reduced-motion: reduce) {
+  .secondary,
+  .primary,
+  .choices button {
+    transition: none;
+  }
 }

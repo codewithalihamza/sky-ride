@@ -6,6 +6,17 @@ test('starts a ride, maps keyboard controls, gravity and pause', async ({
   await page.goto('/');
   await expect(page.getByRole('button', { name: /start ride/i })).toBeVisible();
   await page.getByRole('button', { name: /start ride/i }).click();
+  await expect(page.locator('#minimap')).toBeVisible();
+  await expect
+    .poll(() =>
+      page.locator('#minimap').evaluate((element) =>
+        (element as HTMLCanvasElement)
+          .getContext('2d')
+          ?.getImageData(0, 0, 108, 120)
+          .data.some((value) => value > 0),
+      ),
+    )
+    .toBe(true);
   await expect(page.locator('#score')).toBeVisible();
   await page.keyboard.press('ArrowUp');
   await page.keyboard.press('ArrowDown');

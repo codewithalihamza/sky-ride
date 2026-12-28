@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { ENVIRONMENT_COSTS } from '../config/game';
 
 export interface EnvironmentConfig {
   id: number;
@@ -21,9 +22,12 @@ export interface EnvironmentConfig {
   decorations:
     | 'cloud-kingdom'
     | 'neon-city'
-    | 'sunset-valley'
     | 'frozen-heights'
-    | 'sky-forest';
+    | 'sky-forest'
+    | 'river-valley'
+    | 'modern-city'
+    | 'desert-safari'
+    | 'jungle-adventure';
   particles: {
     kind: 'cloud-drift' | 'city-glints' | 'sunset-haze' | 'snow';
     color: number;
@@ -79,8 +83,9 @@ export const ENVIRONMENTS: readonly EnvironmentConfig[] = [
   },
   {
     id: 2,
-    name: 'Sunset Valley',
-    description: 'Golden light spills across the last floating peaks.',
+    name: 'River Valley',
+    description:
+      'Timber viaducts cross a winding emerald river and terraced bluffs.',
     cost: 220,
     sky: [0.16, 0.055, 0.26],
     horizon: [0.95, 0.3, 0.19],
@@ -95,13 +100,13 @@ export const ENVIRONMENTS: readonly EnvironmentConfig[] = [
     fillColor: 0x9b5dcb,
     fillIntensity: 0.52,
     track: { edge: 0xff8755, center: 0xffd26b, deck: 0x59404c, glow: 0xffa453 },
-    decorations: 'sunset-valley',
+    decorations: 'river-valley',
     particles: { kind: 'sunset-haze', color: 0xffb17d, count: 36 },
     ambientAudio: { volume: 0.22, rate: 0.96 },
   },
   {
     id: 3,
-    name: 'Frozen Heights',
+    name: 'Snow Mountains',
     description: 'Glide over crystal bridges and frozen falls.',
     cost: 300,
     sky: [0.055, 0.2, 0.42],
@@ -142,6 +147,74 @@ export const ENVIRONMENTS: readonly EnvironmentConfig[] = [
     decorations: 'sky-forest',
     particles: { kind: 'sunset-haze', color: 0xe7ff88, count: 48 },
     ambientAudio: { volume: 0.22, rate: 0.94 },
+  },
+  {
+    id: 5,
+    name: 'Modern City',
+    description:
+      'Daylight expressways over glass offices, planted plazas and transit stations.',
+    cost: ENVIRONMENT_COSTS[5],
+    sky: [0.22, 0.56, 0.8],
+    horizon: [0.76, 0.88, 0.93],
+    fog: 0xb3d7e7,
+    fogDensity: 0.006,
+    ambient: 0xe4f3ff,
+    hemisphereSky: 0xd4f1ff,
+    hemisphereGround: 0x6c8795,
+    hemisphereIntensity: 1.1,
+    keyColor: 0xffe4b5,
+    keyIntensity: 2.1,
+    fillColor: 0xa6eaff,
+    fillIntensity: 0.66,
+    track: { edge: 0x56878f, center: 0xd6ad5a, deck: 0x344554, glow: 0x75e4ff },
+    decorations: 'modern-city',
+    particles: { kind: 'cloud-drift', color: 0xeaeeff, count: 0 },
+    ambientAudio: { volume: 0.2, rate: 1.02 },
+  },
+  {
+    id: 6,
+    name: 'Desert Safari',
+    description: 'Copper causeways thread sandstone mesas and shade palms.',
+    cost: ENVIRONMENT_COSTS[6],
+    sky: [0.28, 0.65, 0.84],
+    horizon: [0.98, 0.75, 0.46],
+    fog: 0xe7a776,
+    fogDensity: 0.0077,
+    ambient: 0xffdda6,
+    hemisphereSky: 0xffe0ac,
+    hemisphereGround: 0x925041,
+    hemisphereIntensity: 1.18,
+    keyColor: 0xffd782,
+    keyIntensity: 2.45,
+    fillColor: 0xffa18c,
+    fillIntensity: 0.53,
+    track: { edge: 0xcf7640, center: 0xffc45e, deck: 0x843e3b, glow: 0xffdb83 },
+    decorations: 'desert-safari',
+    particles: { kind: 'sunset-haze', color: 0xffcc8e, count: 105 },
+    ambientAudio: { volume: 0.19, rate: 0.95 },
+  },
+  {
+    id: 7,
+    name: 'Jungle Adventure',
+    description:
+      'Mossy aqueducts cut through rain, broad palms and forgotten stone shrines.',
+    cost: ENVIRONMENT_COSTS[7],
+    sky: [0.08, 0.27, 0.29],
+    horizon: [0.42, 0.66, 0.53],
+    fog: 0x718f78,
+    fogDensity: 0.009,
+    ambient: 0xbde5bf,
+    hemisphereSky: 0xbaddc6,
+    hemisphereGround: 0x384c42,
+    hemisphereIntensity: 1.05,
+    keyColor: 0xc6ebad,
+    keyIntensity: 1.7,
+    fillColor: 0x83ebca,
+    fillIntensity: 0.66,
+    track: { edge: 0x477b55, center: 0xbd9e59, deck: 0x3f5149, glow: 0x87ffad },
+    decorations: 'jungle-adventure',
+    particles: { kind: 'cloud-drift', color: 0xc0e7e4, count: 160 },
+    ambientAudio: { volume: 0.21, rate: 0.98 },
   },
 ] as const;
 

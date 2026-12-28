@@ -45,6 +45,11 @@ export function animateRider(
     8,
     dt,
   );
+  const blinkPhase = elapsed % 4.7;
+  rig.eyes.scale.y = Math.max(
+    0.08,
+    Math.min(1, Math.abs(blinkPhase - 3.6) * 17),
+  );
   const turnLean =
     action === 'lean-left' ? 0.12 : action === 'lean-right' ? -0.12 : 0;
   const leanTarget = THREE.MathUtils.clamp(
@@ -61,35 +66,49 @@ export function animateRider(
   group.rotation.x = smooth(group.rotation.x, 0, 8, dt);
   const airborne =
     action === 'jumping' ? 0.65 : action === 'landing' ? -0.14 : 0;
+  const coasting = action === 'hoverboarding';
+  const balance = coasting ? Math.sin(elapsed * 2.25) * 0.045 : 0;
   const duck = action === 'ducking' ? -0.48 : 0;
   torso.position.y = smooth(
     torso.position.y,
-    1.7 + duck * 0.85 + airborne * 0.1,
+    1.7 + duck * 0.85 + airborne * 0.1 - (coasting ? 0.16 : 0),
     15,
     dt,
   );
   torso.rotation.x = smooth(
     torso.rotation.x,
-    duck * 0.8 - airborne * 0.25,
+    duck * 0.8 - airborne * 0.25 + (coasting ? 0.23 : 0),
     12,
     dt,
   );
+  torso.rotation.z = smooth(
+    torso.rotation.z,
+    -leanTarget * 0.36 + balance,
+    7,
+    dt,
+  );
+  torso.position.z = smooth(torso.position.z, coasting ? 0.07 : 0, 8, dt);
   head.position.y = smooth(
     head.position.y,
-    2.54 + duck * 1.65 + airborne * 0.1,
+    2.54 + duck * 1.65 + airborne * 0.1 - (coasting ? 0.16 : 0),
     16,
     dt,
   );
-  head.position.z = smooth(head.position.z, 0.015 - duck * 0.9, 12, dt);
+  head.position.z = smooth(
+    head.position.z,
+    0.015 - duck * 0.9 + (coasting ? 0.25 : 0),
+    12,
+    dt,
+  );
   leftArm.rotation.x = smooth(
     leftArm.rotation.x,
-    airborne * 0.55 + duck,
+    airborne * 0.55 + duck + (coasting ? 0.17 + balance : 0),
     10,
     dt,
   );
   rightArm.rotation.x = smooth(
     rightArm.rotation.x,
-    -airborne * 0.55 + duck,
+    -airborne * 0.55 + duck - (coasting ? 0.21 - balance : 0),
     10,
     dt,
   );
@@ -102,13 +121,13 @@ export function animateRider(
   boardRoot.rotation.z = smooth(boardRoot.rotation.z, -leanTarget * 0.5, 8, dt);
   leftArm.rotation.z = smooth(
     leftArm.rotation.z,
-    -0.5 - leanTarget * 0.7 - duck,
+    -0.5 - leanTarget * 0.7 - duck - balance,
     7,
     dt,
   );
   rightArm.rotation.z = smooth(
     rightArm.rotation.z,
-    0.5 - leanTarget * 0.7 + duck,
+    0.5 - leanTarget * 0.7 + duck - balance,
     7,
     dt,
   );

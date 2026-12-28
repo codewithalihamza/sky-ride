@@ -40,7 +40,7 @@ test('all menu screens, previews, settings persistence and tutorial', async ({
   ] as const) {
     await page.getByRole('button', { name: new RegExp(button) }).click();
     await expect(page.getByRole('heading', { name: heading })).toBeVisible();
-    await expect(page.locator('canvas')).toHaveCount(1);
+    await expect(page.locator('#world canvas')).toHaveCount(1);
     if (button === 'Garage') {
       await page.getByRole('button', { name: 'Rotate right' }).click();
       await page.getByRole('button', { name: /Sunset Flash/ }).click();
@@ -49,6 +49,9 @@ test('all menu screens, previews, settings persistence and tutorial', async ({
       ).toBeDisabled();
     }
     if (button === 'Riders') {
+      await expect(page.locator('.choices [data-choice]')).toHaveCount(13);
+      await page.locator('[data-choice="12"]').click();
+      await expect(page.getByText(/air-show announcer/)).toBeVisible();
       await page.locator('[data-choice="1"]').click();
       await expect(page.locator('[data-choice="1"]')).toHaveAttribute(
         'aria-pressed',
@@ -57,7 +60,7 @@ test('all menu screens, previews, settings persistence and tutorial', async ({
       await page.screenshot({ path: 'docs/screenshots/interface-garage.png' });
     }
     if (button === 'Cloud Kingdom')
-      await page.getByRole('button', { name: /Frozen Heights/ }).click();
+      await page.getByRole('button', { name: /Snow Mountains/ }).click();
     await page.getByRole('button', { name: /Back/ }).click();
   }
   await page.getByRole('button', { name: /Settings/ }).click();

@@ -1,3 +1,4 @@
+import worldsUrl from '../assets/sky-ride-worlds.wav';
 import { Howl } from 'howler';
 import ambientUrl from '../assets/sky-ride-ambient.wav';
 import fxUrl from '../assets/sky-ride-fx.wav';
@@ -29,12 +30,55 @@ const effects = new Howl({
     crash: [8600, 1400],
   },
 });
+const worldSounds = new Howl({
+  src: [worldsUrl],
+  format: ['wav'],
+  html5: false,
+  sprite: {
+    cloud: [0, 6000, true],
+    neon: [6000, 6000, true],
+    river: [12000, 6000, true],
+    snow: [18000, 6000, true],
+    forest: [24000, 6000, true],
+    city: [30000, 6000, true],
+    desert: [36000, 6000, true],
+    jungle: [42000, 6000, true],
+    menu: [48000, 500],
+    reward: [48500, 500],
+  },
+});
+const worldCues = [
+  'cloud',
+  'neon',
+  'river',
+  'snow',
+  'forest',
+  'city',
+  'desert',
+  'jungle',
+];
+let worldCue = worldCues[0];
+let worldSoundId: number | undefined;
+let worldVolume = 0.7;
+
+function updateWorldSound(active: boolean): void {
+  if (!active || !soundEnabled) {
+    if (worldSoundId !== undefined) worldSounds.stop(worldSoundId);
+    worldSoundId = undefined;
+    return;
+  }
+  if (worldSoundId !== undefined) return;
+  worldSoundId = worldSounds.play(worldCue);
+  worldSounds.volume(worldVolume, worldSoundId);
+}
 let soundEnabled = true,
   musicEnabled = true,
   hapticsEnabled = true,
-  started = false,
-  enginePlaying = false;
+  started = false;
 let ambientVolume = 0.23;
+let gameplayActive = false;
+let engineId: number | undefined;
+let engineRate = 0;
 const play = (id: string): void => {
   if (soundEnabled)
     effects.play(
@@ -53,13 +97,15 @@ export function configureFeedback(sound: boolean, haptics: boolean): void {
   soundEnabled = sound;
   hapticsEnabled = haptics;
   effects.mute(!sound);
+  worldSounds.mute(!sound);
+  updateWorldSound(gameplayActive);
 }
 export function configureMusic(enabled: boolean): void {
   musicEnabled = enabled;
-  if (enabled && started) {
+  if (enabled && started && !music.playing()) {
     music.play();
     music.fade(0, ambientVolume, 650);
-  } else {
+  } else if (!enabled) {
     music.fade(music.volume(), 0, 300);
     window.setTimeout(() => {
       if (!musicEnabled) music.pause();
@@ -68,7 +114,13 @@ export function configureMusic(enabled: boolean): void {
 }
 export function configureAmbient(config: EnvironmentConfig): void {
   ambientVolume = config.ambientAudio.volume;
-  music.rate(config.ambientAudio.rate);
+  const cue = worldCues[config.id] ?? worldCues[0];
+  worldVolume = 0.65 + (config.ambientAudio.rate - 0.9) * 1.2;
+  if (worldCue !== cue) {
+    updateWorldSound(false);
+    worldCue = cue;
+    updateWorldSound(gameplayActive);
+  }
   if (music.playing()) music.fade(music.volume(), ambientVolume, 350);
 }
 export function startAudio(): void {
@@ -85,18 +137,27 @@ export function resumeAudio(): void {
 export function pauseAudio(): void {
   music.pause();
   effects.stop();
-  enginePlaying = false;
+  engineId = undefined;
+  updateWorldSound(false);
 }
 export function setGameplayAudio(active: boolean, speed: number): void {
-  void speed;
+  gameplayActive = active;
+  updateWorldSound(active);
   if (!active || !soundEnabled) {
-    if (enginePlaying) effects.stop();
-    enginePlaying = false;
+    if (engineId !== undefined) effects.stop(engineId);
+    engineId = undefined;
     return;
   }
-  if (!enginePlaying) {
-    effects.play('engine');
-    enginePlaying = true;
+  if (engineId === undefined) {
+    engineId = effects.play('engine');
+    effects.volume(0.1, engineId);
+    effects.loop(true, engineId);
+    engineRate = 0;
+  }
+  const nextRate = 0.85 + Math.min(speed, 35) / 75;
+  if (Math.abs(nextRate - engineRate) > 0.02) {
+    engineRate = nextRate;
+    effects.rate(engineRate, engineId);
   }
 }
 export function feedback(
@@ -111,7 +172,8 @@ export function feedback(
     | 'jump'
     | 'land'
     | 'speed'
-    | 'menu',
+    | 'menu'
+    | 'reward',
 ): void {
   const audio: Record<typeof kind, string | undefined> = {
     coin: 'coin',
@@ -125,7 +187,12 @@ export function feedback(
     land: 'land',
     speed: 'boost',
     menu: undefined,
+    reward: undefined,
   };
+  if (soundEnabled && (kind === 'menu' || kind === 'reward')) {
+    const cue = worldSounds.play(kind);
+    worldSounds.volume(kind === 'menu' ? 0.35 : 0.65, cue);
+  }
   if (audio[kind]) play(audio[kind]!);
   if (!hapticsEnabled) return;
   const style =

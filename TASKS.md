@@ -182,3 +182,17 @@ Baseline Chrome boot tests passed. Inspection found that the original endless se
 Gameplay captures: [Endless](docs/screenshots/ride-modes/endless.png), [checkpoint](docs/screenshots/ride-modes/level-checkpoint.png), [victory](docs/screenshots/ride-modes/level-complete.png), [Sky Forest](docs/screenshots/ride-modes/sky-forest.png), and [Aster](docs/screenshots/ride-modes/aster.png).
 
 Android debug artifact: [app-debug.apk](android/app/build/outputs/apk/debug/app-debug.apk).
+
+## Sky Ride 1.1.0 flight update
+
+- [x] Create separate full-bleed Android adaptive and legacy launcher assets from the supplied mark. Install the development-signed v1.1.0 APK on the API 37 emulator and inspect its launcher icon.
+- [x] Keep Zephyr and the legacy outfit IDs. Add eight identities alongside Zephyr and Aster, giving the garage 10 distinct riders and 3 alternate outfits with live previews and coin prices.
+- [x] Add a scrolling HUD minimap driven by active track segments, themed scenery and several new levels, smoother terrain-aware camera aim, and recognizable collectible geometry and reward boxes.
+- [x] Add eight local ambience loops and menu/reward cues. Preserve the existing soundtrack and effects mix where unchanged.
+- [x] Run ESLint, 36 Vitest tests, 15 serial Playwright tests and the production build. Sync Capacitor, assemble and signature-check the debug APK.
+- [ ] Profile sustained frame pacing, audio output, touch, haptics, cutouts and thermals on physical Android hardware.
+- [ ] Export and validate an artist-authored skinned rider rig with the local Blender pipeline. The shipped riders use articulated Three.js geometry.
+- [ ] Save and verify a replacement soundtrack. Sound generated a take, but the audio file could not be materialized by this Codex session.
+- [ ] Build a release-signed APK with the project's release credentials.
+
+See [the flight update verification report](docs/FLIGHT_UPDATE.md) for captures, test results and build details.

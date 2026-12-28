@@ -11,7 +11,7 @@ test('renders the cinematic Cloud Kingdom on phone and desktop', async ({
     const errors: string[] = [];
     page.on('pageerror', (error) => errors.push(error.message));
     await page.goto('/?preview=1');
-    await expect(page.locator('canvas')).toBeVisible();
+    await expect(page.locator('#world canvas')).toBeVisible();
     await page.waitForTimeout(1600);
     await page.screenshot({
       path: test.info().outputPath(`${viewport.name}-preview.png`),
@@ -21,7 +21,7 @@ test('renders the cinematic Cloud Kingdom on phone and desktop', async ({
   }
 });
 
-test('previews and equips all five distinct worlds', async ({ page }) => {
+test('previews and equips all eight distinct worlds', async ({ page }) => {
   const errors: string[] = [];
   page.on('pageerror', (error) => errors.push(error.message));
   await page.addInitScript(() => {
@@ -30,7 +30,7 @@ test('previews and equips all five distinct worlds', async ({ page }) => {
       'CapacitorStorage.sky-ride-profile-v1',
       JSON.stringify({
         coins: 1000,
-        unlockedEnvironments: [0, 1, 2, 3, 4],
+        unlockedEnvironments: [0, 1, 2, 3, 4, 5, 6, 7],
       }),
     );
   });
@@ -39,18 +39,22 @@ test('previews and equips all five distinct worlds', async ({ page }) => {
   await expect(
     page.getByRole('heading', { name: 'CHOOSE YOUR WORLD' }),
   ).toBeVisible();
+  await expect(page.getByText('FLIGHT ROUTES')).toBeVisible();
   for (const name of [
     'Cloud Kingdom',
     'Neon City',
-    'Sunset Valley',
-    'Frozen Heights',
+    'River Valley',
+    'Snow Mountains',
     'Sky Forest',
+    'Modern City',
+    'Desert Safari',
+    'Jungle Adventure',
   ]) {
     await page.getByRole('button', { name: new RegExp(name) }).click();
     await expect(
       page.getByRole('button', { name: new RegExp(name) }),
     ).toHaveAttribute('aria-pressed', 'true');
-    await expect(page.locator('canvas')).toHaveCount(1);
+    await expect(page.locator('#world canvas')).toHaveCount(1);
     if (name !== 'Cloud Kingdom') {
       await page.getByRole('button', { name: 'EQUIP SELECTED' }).click();
       await expect(page.locator('#equip-item')).toHaveText('EQUIPPED');
@@ -59,6 +63,8 @@ test('previews and equips all five distinct worlds', async ({ page }) => {
   await page.getByRole('button', { name: '‹ Back' }).click();
   await page.getByRole('button', { name: /START RIDE/ }).click();
   await expect(page.locator('#distance')).toHaveText(/^[1-9]\d m$/);
-  await page.screenshot({ path: test.info().outputPath('sky-forest.png') });
+  await page.screenshot({
+    path: test.info().outputPath('jungle-adventure.png'),
+  });
   expect(errors).toEqual([]);
 });

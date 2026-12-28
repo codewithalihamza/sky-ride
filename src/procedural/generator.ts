@@ -41,6 +41,7 @@ export interface SpawnPoint {
     | 'hazard'
     | 'crystal'
     | 'powerup'
+    | 'reward-box'
     | 'decoration'
     | 'boost'
     | 'platform';
@@ -232,6 +233,12 @@ export function createSegmentPlan(
     const powerUp = powerUps[Math.floor(random() * powerUps.length)];
     items.push({ kind: 'powerup', lane, side: 1, z: -2, hit: false, powerUp });
     collectibles.push({ lane, side: 1, z: -2, kind: 'powerup' });
+  }
+  if (index > 4 && index % 14 === 8 && !gravityZone) {
+    const lane = safeLanes.find((lane) => lane !== 0) ?? safeLanes[0] ?? 0;
+    const z = 4.8;
+    items.push({ kind: 'reward-box', lane, side: 1, z, hit: false, value: 8 });
+    collectibles.push({ kind: 'reward-box', lane, side: 1, z });
   }
   const boost = selected === 'speed-boost';
   if (boost) decorations.push({ lane: 0, side: 1, z: 0, kind: 'boost' });

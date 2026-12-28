@@ -11,4 +11,8 @@ The interface bundles the Oxanium variable font in `fonts/Oxanium.ttf`, from the
 
 ## App logo
 
-`sky-ride-logo.png` is the original 1254 x 1254 PNG supplied by the user on 2026-12-28 (source file: `Sky Ride Hoverboard Adventure.png`). The artwork is copied unchanged. It brands the web splash, main-menu badge and favicon, and is mirrored byte-for-byte to Android `drawable-nodpi/sky_ride_logo.png`. Android adaptive-icon padding is defined in XML so the title and character remain visible across launcher masks. No generated replacement or raster modification is used.
+`sky-ride-logo.png` is the original 1254 x 1254 PNG supplied by the user on 2026-12-28 (source file: `Sky Ride Hoverboard Adventure.png`). The artwork is copied unchanged. It brands the web splash, main-menu badge and favicon, and is mirrored byte-for-byte to Android `drawable-nodpi/sky_ride_logo.png`. The launcher uses separate native derivatives with a color extension for rounded and square masks. The legacy bitmap fills the full square. The adaptive foreground keeps the composition within the launcher safe area.
+
+## World ambience
+
+`sky-ride-worlds.wav` contains eight seamless ambience loops and two UI cues for Howler. The generated WAV is bundled locally. To rebuild the sprite, run `python scripts/generate-world-audio.py` with NumPy installed.
