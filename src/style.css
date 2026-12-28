@@ -349,6 +349,7 @@ small {
   text-shadow: 0 2px 5px #071728;
 }
 .status-paused.page-home,
+.status-continue.page-home,
 .status-over.page-home {
   justify-content: center;
   background: #061328b8;
@@ -929,4 +930,75 @@ progress {
   .choices button {
     transition: none;
   }
+}
+
+#hearts {
+  display: flex;
+  background: #121937ce;
+  border-radius: 18px;
+  padding: 2px 9px;
+  gap: 4px;
+}
+#hearts i {
+  font: 26px/1 Arial;
+  color: #ff456e;
+  text-shadow: 0 2px #931849;
+  transition:
+    transform 0.3s,
+    color 0.3s;
+}
+#hearts[data-hp='1'] i:last-child,
+#hearts[data-hp='0'] i {
+  color: #687192;
+  transform: scale(0.72);
+  text-shadow: none;
+}
+.protected {
+  box-shadow: 0 0 12px cyan;
+}
+#app:not(.reduce-motion) #hearts.protected i:first-child {
+  animation: pulse-heart 0.45s alternate infinite;
+}
+@keyframes pulse-heart {
+  to {
+    transform: scale(1.22);
+  }
+}
+#boost {
+  position: absolute;
+  z-index: 4;
+  right: 14px;
+  bottom: calc(26% + env(safe-area-inset-bottom));
+  width: 60px;
+  height: 60px;
+  padding: 5px;
+  border-radius: 50%;
+  background: conic-gradient(#60ffed var(--charge, 360deg), #34425b 0);
+  box-shadow: 0 3px 9px #071734aa;
+  border: 2px solid #fff9;
+  opacity: 1;
+  touch-action: manipulation;
+}
+#boost svg {
+  display: block;
+  background: radial-gradient(#7144da, #201d53);
+  border-radius: 50%;
+  padding: 6px;
+  width: 100%;
+  height: 100%;
+}
+#boost.active {
+  box-shadow: 0 0 22px #5cfff3;
+  filter: none;
+}
+#boost small:not(:empty) {
+  position: absolute;
+  bottom: -7px;
+  left: 50%;
+  transform: translateX(-50%);
+  background: #131e42;
+  color: white;
+  padding: 2px 7px;
+  border-radius: 10px;
+  font-size: 12px;
 }

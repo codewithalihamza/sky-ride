@@ -42,6 +42,11 @@ test('endless launches safely and level mode saves first clear and daily gift', 
     { timeout: 18_000 },
   );
   await page.keyboard.press('ArrowRight');
+  await expect(page.locator('#hearts')).toHaveAttribute('data-hp', '1', {
+    timeout: 10000,
+  });
+  await expect(page.locator('#revive')).toBeEnabled({ timeout: 10000 });
+  await page.locator('#finish').click();
   await expect(page.getByRole('heading', { name: 'RIDE ENDED' })).toBeVisible({
     timeout: 10_000,
   });

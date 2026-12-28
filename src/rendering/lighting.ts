@@ -25,7 +25,7 @@ export function environmentLighting(
         Math.sin(angle) * horizontal * sun.z;
       if (up < 0) color.copy(horizon).lerp(ground, Math.sqrt(-up));
       else color.copy(horizon).lerp(sky, Math.sqrt(up));
-      const halo = Math.pow(Math.max(0, ray), 52);
+      const halo = Math.pow(Math.max(0, ray), 36);
       color.r += sunlight.r * halo;
       color.g += sunlight.g * halo;
       color.b += sunlight.b * halo;
@@ -55,7 +55,7 @@ export function createContactShadow(): THREE.Mesh {
     depthWrite: false,
     polygonOffset: true,
     polygonOffsetFactor: -2,
-    uniforms: { opacity: { value: 0.23 } },
+    uniforms: { opacity: { value: 0.34 } },
     vertexShader: `varying vec2 vUv;
       void main(){vUv=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
     fragmentShader: `varying vec2 vUv;

@@ -13,12 +13,12 @@ export interface RiderRig {
   group: THREE.Group;
   board: THREE.Mesh;
   boardRoot: THREE.Group;
-  torso: THREE.Group;
-  head: THREE.Group;
+  torso: THREE.Bone;
+  head: THREE.Bone;
   setDesign: (index: number) => void;
   eyes: THREE.Group;
-  leftArm: THREE.Group;
-  rightArm: THREE.Group;
+  leftArm: THREE.Bone;
+  rightArm: THREE.Bone;
   legs: DeckLeg[];
   stance: THREE.Group;
   personality: number;
@@ -46,40 +46,40 @@ function ellipsoid(
 }
 
 function limb(
-  parent: THREE.Group,
+  parent: THREE.Object3D,
   material: THREE.Material,
   x: number,
   y: number,
   length: number,
   radius: number,
   lean = 0,
-): THREE.Group {
-  const pivot = new THREE.Group();
+): THREE.Bone {
+  const pivot = new THREE.Bone();
   pivot.position.set(x, y, 0);
   parent.add(pivot);
-  const upper = mesh(
-    new THREE.CylinderGeometry(radius * 0.88, radius, length * 0.58, 10),
+  // Rounded raglan sleeves taper into the ribbed cuffs.
+  const sleeve = mesh(
+    new THREE.LatheGeometry(
+      [
+        new THREE.Vector2(0.01, -length),
+        new THREE.Vector2(radius * 0.81, -length * 0.89),
+        new THREE.Vector2(radius * 0.92, -length * 0.61),
+        new THREE.Vector2(radius * 1.1, -length * 0.55),
+        new THREE.Vector2(radius * 0.97, -length * 0.49),
+        new THREE.Vector2(radius * 1.19, -length * 0.23),
+        new THREE.Vector2(radius, 0.01),
+        new THREE.Vector2(radius * 0.58, 0.095),
+        new THREE.Vector2(0.01, 0.12),
+      ],
+      12,
+    ),
     material,
     pivot,
     0,
-    -length * 0.29,
+    0,
     0,
   );
-  upper.rotation.z = lean;
-  ellipsoid(
-    pivot,
-    material,
-    new THREE.Vector3(0, -length * 0.57, 0),
-    new THREE.Vector3(radius * 0.92, radius * 0.95, radius),
-  );
-  mesh(
-    new THREE.CylinderGeometry(radius * 0.75, radius * 0.9, length * 0.43, 10),
-    material,
-    pivot,
-    Math.sin(lean) * length * 0.45,
-    -length * 0.8,
-    0,
-  );
+  sleeve.rotation.z = lean * 0.34;
   return pivot;
 }
 
@@ -117,7 +117,10 @@ function boardGeometry(): THREE.BufferGeometry {
   return geometry;
 }
 
-function makeSweptHair(parent: THREE.Group, blue: THREE.Material): THREE.Group {
+function makeSweptHair(
+  parent: THREE.Object3D,
+  blue: THREE.Material,
+): THREE.Group {
   const hair = new THREE.Group();
   hair.position.set(0, 0.22, -0.015);
   parent.add(hair);
@@ -125,8 +128,29 @@ function makeSweptHair(parent: THREE.Group, blue: THREE.Material): THREE.Group {
     hair,
     blue,
     new THREE.Vector3(0, 0, 0),
-    new THREE.Vector3(0.36, 0.26, 0.32),
+    new THREE.Vector3(0.365, 0.243, 0.288),
   );
+  // Side part with a swept fringe and short sideburns.
+  for (const side of [-1, 1]) {
+    ellipsoid(
+      hair,
+      blue,
+      new THREE.Vector3(side * 0.305, -0.069, -0.008),
+      new THREE.Vector3(0.067, 0.146, 0.143),
+    );
+  }
+  ellipsoid(
+    hair,
+    blue,
+    new THREE.Vector3(-0.095, 0.029, 0.214),
+    new THREE.Vector3(0.255, 0.097, 0.11),
+  ).rotation.z = 0.35;
+  ellipsoid(
+    hair,
+    blue,
+    new THREE.Vector3(0.208, 0.005, 0.171),
+    new THREE.Vector3(0.146, 0.084, 0.123),
+  ).rotation.z = -0.52;
   const locks = [
     { p: [-0.22, 0.08, -0.05], s: [0.22, 0.2, 0.36], r: [-0.35, 0, -0.25] },
     { p: [0.05, 0.12, -0.05], s: [0.21, 0.19, 0.4], r: [-0.32, 0, 0.06] },
@@ -176,9 +200,9 @@ export function createRider(boardIndex: number): RiderRig {
   });
   const blue = new THREE.MeshPhysicalMaterial({
     color: 0x0967c2,
-    roughness: 0.26,
-    metalness: 0.17,
-    clearcoat: 1,
+    roughness: 0.49,
+    metalness: 0.025,
+    clearcoat: 0.16,
   });
   const skin = mat(0xd99770, 0.63);
   const glove = new THREE.MeshPhysicalMaterial({
@@ -261,9 +285,9 @@ export function createRider(boardIndex: number): RiderRig {
   const stance = new THREE.Group();
   boardRoot.add(stance);
   const legs = [-1, 1].map((side): DeckLeg => {
-    const hip = new THREE.Group();
-    const knee = new THREE.Group();
-    const ankle = new THREE.Group();
+    const hip = new THREE.Bone();
+    const knee = new THREE.Bone();
+    const ankle = new THREE.Bone();
     stance.add(hip);
     hip.add(knee);
     knee.add(ankle);
@@ -272,7 +296,7 @@ export function createRider(boardIndex: number): RiderRig {
 
     // Continuous tapered contours meet underneath the padded knee.
     const trouser = (
-      parent: THREE.Group,
+      parent: THREE.Object3D,
       top: number,
       bottom: number,
       overlap: number,
@@ -334,7 +358,7 @@ export function createRider(boardIndex: number): RiderRig {
     return leg;
   });
 
-  const torso = new THREE.Group();
+  const torso = new THREE.Bone();
   torso.position.y = 1.7;
   group.add(torso);
   torso.add(pelvis);
@@ -386,22 +410,33 @@ export function createRider(boardIndex: number): RiderRig {
       0.26,
     );
 
-  const backplate = ellipsoid(
+  // Folded hood and twin embroidered chevrons on the back.
+  ellipsoid(
     torso,
-    dark,
-    new THREE.Vector3(0, 0.04, -0.26),
-    new THREE.Vector3(0.31, 0.42, 0.095),
+    jacket,
+    new THREE.Vector3(0, 0.31, -0.21),
+    new THREE.Vector3(0.385, 0.235, 0.21),
   );
-  backplate.rotation.x = -0.1;
-  const flightStripe = mesh(
-    new THREE.BoxGeometry(0.34, 0.06, 0.06),
-    glow(0x80fff2),
+  const piping = mesh(
+    new THREE.TorusGeometry(0.318, 0.041, 6, 24),
+    orange,
     torso,
     0,
-    0.1,
-    -0.35,
+    0.42,
+    -0.094,
   );
-  flightStripe.rotation.z = -0.15;
+  piping.rotation.x = 1.29;
+  for (const side of [-1, 1]) {
+    for (const y of [-0.06, -0.16])
+      mesh(
+        new THREE.BoxGeometry(0.216, 0.045, 0.032),
+        shoeWhite,
+        torso,
+        side * 0.092,
+        y,
+        -0.274,
+      ).rotation.z = side * 0.43;
+  }
   const leftArm = limb(torso, jacket, -0.39, 0.28, 0.75, 0.145, -0.36);
   const rightArm = limb(torso, jacket, 0.39, 0.28, 0.75, 0.145, 0.36);
   for (const [side, arm] of [
@@ -416,7 +451,7 @@ export function createRider(boardIndex: number): RiderRig {
       -0.61,
       0,
     );
-    cuff.rotation.z = Math.PI / 2;
+    cuff.rotation.x = Math.PI / 2;
     ellipsoid(
       arm,
       glove,
@@ -436,18 +471,19 @@ export function createRider(boardIndex: number): RiderRig {
     }
   }
 
-  const head = new THREE.Group();
+  const head = new THREE.Bone();
   head.position.set(0, 2.54, 0.015);
   group.add(head);
   ellipsoid(
     head,
     skin,
     new THREE.Vector3(0, 0, 0),
-    new THREE.Vector3(0.34, 0.39, 0.3),
+    new THREE.Vector3(0.352, 0.395, 0.3),
   );
   const eyes = new THREE.Group();
   eyes.position.set(0, 0.065, 0.245);
   head.add(eyes);
+  const blush = mat(0xe67c69);
   const iris = mat(0x31939a, 0.34);
   const round = (
     parent: THREE.Object3D,
@@ -467,11 +503,23 @@ export function createRider(boardIndex: number): RiderRig {
     );
   for (const side of [-1, 1]) {
     const x = side * 0.129;
-    round(eyes, shoeWhite, x, 0, 0.015, 0.093, 0.104, 0.052);
+    round(eyes, shoeWhite, x, 0, 0.015, 0.097, 0.099, 0.052);
     round(eyes, iris, x + 0.013, -0.003, 0.061, 0.054, 0.072, 0.017);
     round(eyes, dark, x + 0.017, -0.004, 0.075, 0.03, 0.049, 0.011);
     round(eyes, glove, x - 0.003, 0.025, 0.083, 0.014, 0.017, 0.006);
-    round(head, blue, x, 0.2, 0.246, 0.099, 0.027, 0.026).rotation.z =
+    round(eyes, shoeWhite, x + 0.038, -0.029, 0.083, 0.008, 0.009, 0.006);
+    round(
+      head,
+      blush,
+      side * 0.212,
+      -0.074,
+      0.235,
+      0.047,
+      0.021,
+      0.014,
+    ).rotation.y = side * 0.58;
+    round(head, blush, side * 0.357, -0.014, 0.079, 0.037, 0.063, 0.024);
+    round(head, blue, x, 0.182, 0.284, 0.091, 0.018, 0.026).rotation.z =
       side * 0.14;
     round(head, skin, side * 0.321, -0.018, 0.028, 0.079, 0.106, 0.08);
   }
@@ -482,7 +530,7 @@ export function createRider(boardIndex: number): RiderRig {
     new THREE.Vector3(0.058, 0.042, 0.048),
   );
   const smile = mesh(
-    new THREE.TorusGeometry(0.062, 0.009, 5, 10, Math.PI * 0.7),
+    new THREE.TorusGeometry(0.081, 0.012, 5, 10, Math.PI * 0.7),
     dark,
     head,
     0.012,
@@ -676,6 +724,8 @@ export function createRider(boardIndex: number): RiderRig {
   function setDesign(index: number): void {
     const design = RIDERS[index] ?? RIDERS[0];
     rig.personality = RIDERS.findIndex((rider) => rider.cut === design.cut);
+    iris.color.setHex([0x167883, 0x69379e, 0x347549, 0x96512f][index % 4]);
+    head.scale.setScalar(1.105 + (index % 3) * 0.021);
     jacket.color.setHex(design.jacket);
     orange.color.setHex(design.trim);
     blue.color.setHex(design.hair);

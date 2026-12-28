@@ -144,7 +144,8 @@ export function waterfallSurface(color: number): THREE.ShaderMaterial {
         float edge=smoothstep(0.,.12,vUv.x)*smoothstep(0.,.12,1.-vUv.x);
         vec3 lit=color*(.55+.35*streak+.16*ripple);
         lit+=vec3(.51,.88,.93)*smoothstep(.45,1.,streak)*.42;
-        gl_FragColor=vec4(lit,edge*(.71+.15*streak));
+        lit+=vec3(.68,.87,1.)*(1.-smoothstep(.02,.22,vUv.y+.036*ripple))*(.65+.27*streak);
+ gl_FragColor=vec4(lit,edge*(.71+.15*streak));
         #include <fog_fragment>
         #include <tonemapping_fragment>
         #include <colorspace_fragment>

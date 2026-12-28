@@ -26,6 +26,7 @@ import {
   feedback,
 } from '../services/feedback';
 import {
+  RideVitals,
   nextLane,
   runScore,
   runSpeed,
@@ -75,6 +76,7 @@ export class Game {
   private backgrounded = false;
   private animationRemaining = 0;
   private animation: RiderAnimation = 'idle';
+  private vitals = new RideVitals();
   private motion = createMotionState();
   private powerups: PowerUpTimers = createPowerUpTimers();
   private bonusScore = 0;
@@ -267,6 +269,34 @@ export class Game {
     this.screen.onReset = () => {
       void this.resetProgress();
     };
+    this.screen.onBoost = () => {
+      if (this.status === 'running' && this.vitals.boost(this.powerups))
+        this.screen.vitals(this.vitals, this.powerups.speed);
+    };
+    this.screen.onFinish = () => {
+      if (this.status !== 'continue') return;
+      this.end('crashed');
+    };
+    this.screen.onRevive = () => {
+      if (this.status !== 'continue' || !this.vitals.revive(this.save)) return;
+      this.syncSave();
+      this.persist();
+      this.motion.lane = this.motion.lanePosition = this.lane = 0;
+      this.motion.side = this.side = 1;
+      this.motion.verticalVelocity =
+        this.motion.verticalPosition =
+        this.motion.duckRemaining =
+          0;
+      this.animation = 'hoverboarding';
+      this.animationRemaining = 0;
+      this.status = 'running';
+      this.lastRendered = 0;
+      this.accumulator = 0;
+      this.screen.vitals(this.vitals, this.powerups.speed);
+      this.screen.update(this.snapshot());
+      resumeAudio();
+      feedback('shield');
+    };
     this.screen.onEnd = () => this.end();
     this.screen.onStart = () => this.start();
     this.screen.onLevel = (index) => {
@@ -444,6 +474,8 @@ export class Game {
     this.distance = checkpoint?.distance ?? 0;
     this.runCoins = checkpoint?.coins ?? 0;
     this.runCrystals = checkpoint?.crystals ?? 0;
+    this.vitals = new RideVitals();
+    this.screen.vitals(this.vitals, 0);
     this.motion = createMotionState();
     this.motion.distance = this.distance;
     this.motion.gravityBonus = checkpoint?.gravityBonus ?? 0;
@@ -517,13 +549,19 @@ export class Game {
       }
     } else if (action === 'duck') {
       requestDuck(this.motion);
+      feedback('slide');
       this.animation = 'ducking';
       this.animationRemaining = 0.65;
     }
     this.screen.update(this.snapshot());
   }
   private end(outcome: 'stopped' | 'crashed' | 'finished' = 'stopped'): void {
-    if (this.status !== 'running' && this.status !== 'paused') return;
+    if (
+      this.status !== 'running' &&
+      this.status !== 'paused' &&
+      this.status !== 'continue'
+    )
+      return;
     this.status = 'over';
     this.screen.page = 'home';
     this.animation = outcome === 'finished' ? 'victory' : 'collision';
@@ -578,8 +616,7 @@ export class Game {
     this.screen.saveData = this.save;
     this.syncSave();
     this.persist();
-    if (outcome === 'crashed') feedback('crash');
-    else if (outcome === 'finished') feedback('crystal');
+    if (outcome === 'finished') feedback('crystal');
     this.screen.update(this.snapshot());
   }
   private syncSave(): void {
@@ -655,12 +692,26 @@ export class Game {
       feedback('powerup');
     } else if (item.kind === 'hazard') {
       if (collision) {
+        if (this.vitals.immunity > 0) return;
         const shield = consumeShield(this.powerups);
         this.powerups = shield.timers;
         if (shield.blocked) {
           this.bonusScore += 100;
           feedback('shield');
-        } else this.end('crashed');
+        } else if (this.vitals.hit()) {
+          this.animation = 'collision';
+          this.animationRemaining = 0.32;
+          this.screen.vitals(this.vitals, this.powerups.speed);
+          if (!this.vitals.hearts) {
+            if (this.vitals.revived) this.end('crashed');
+            else {
+              this.status = 'continue';
+              pauseAudio();
+              this.screen.update(this.snapshot());
+            }
+          }
+          feedback('crash');
+        }
       } else if (nearMiss) {
         this.bonusScore += scoreWithCombo(
           40,
@@ -689,7 +740,7 @@ export class Game {
             this.world.targetFrameMs = 1000 / 30;
           }
         }
-        setGameplayAudio(true, runSpeed(this.distance));
+        setGameplayAudio(true, this.motion.forwardSpeed);
         this.accumulator += Math.min(dt, 0.1);
         let steps = 0;
         while (
@@ -704,6 +755,7 @@ export class Game {
             );
             if (this.animationRemaining === 0) this.animation = 'hoverboarding';
           }
+          this.vitals.tick(FIXED_STEP);
           advancePowerUpsInPlace(this.powerups, FIXED_STEP);
           this.comboRemaining = Math.max(0, this.comboRemaining - FIXED_STEP);
           if (this.comboRemaining === 0) this.combo = 1;
@@ -714,7 +766,8 @@ export class Game {
             this.powerups.speed > 0 ? 1.35 : 1,
           );
           if (wasAirborne && this.motion.verticalPosition === 0) {
-            this.animation = 'landing';
+            this.animation =
+              this.motion.duckRemaining > 0 ? 'ducking' : 'landing';
             this.animationRemaining = 0.16;
             this.world.landingBurst();
             feedback('land');
@@ -731,6 +784,7 @@ export class Game {
             this.animation,
             this.motion,
             this.powerups,
+            this.vitals.immunity > 0,
             this.handleWorldItem,
           );
           if (this.status === 'running' && this.level) {
@@ -754,10 +808,11 @@ export class Game {
           this.accumulator -= FIXED_STEP;
           steps++;
         }
-        this.world.shieldActive = this.powerups.shield > 0;
+
         this.hudTime += dt;
         if (this.hudTime >= 0.1) {
           this.hudTime %= 0.1;
+          this.screen.vitals(this.vitals, this.powerups.speed);
           this.screen.update(this.snapshot());
           this.screen.setPowerups(this.powerups, this.combo);
           this.screen.minimap.draw(

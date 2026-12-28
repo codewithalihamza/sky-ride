@@ -80,7 +80,7 @@ export class World {
   contextAvailable = true;
   onContextChange: (available: boolean) => void = () => undefined;
   previewMode: 'rider' | 'board' | 'environment' = 'rider';
-  shieldActive = false;
+
   private effectsEnabled = true;
   private readonly energyRing: THREE.Mesh;
   private readonly speedLines: THREE.InstancedMesh;
@@ -144,7 +144,7 @@ export class World {
     this.energyRing.visible = false;
     this.scene.add(this.energyRing);
     this.speedLines = new THREE.InstancedMesh(
-      new THREE.BoxGeometry(0.018, 0.018, 1),
+      new THREE.BoxGeometry(0.026, 0.026, 1),
       new THREE.MeshBasicMaterial({
         color: 0xb7fff8,
         transparent: true,
@@ -533,10 +533,11 @@ export class World {
     action: RiderAnimation,
     motion: MotionState,
     powerups: PowerUpTimers,
+    protectedRide: boolean,
     onItem: (item: TrackItem, nearMiss: boolean, collision?: boolean) => void,
   ): void {
     this.elapsed += dt;
-    this.shieldActive = powerups.shield > 0;
+    const shieldActive = protectedRide || powerups.shield > 0;
     this.bursts(0, 0, 0, 0, dt);
     for (const segment of this.segments) {
       segment.group.position.z = distance - segment.index * SEGMENT_LENGTH;
@@ -550,16 +551,8 @@ export class World {
         if (item.data.hit) continue;
         const z = segment.group.position.z + item.data.z;
         if (z < -24 || z > 1.5) continue;
-        const animated =
-          item.data.kind !== 'hazard' ||
-          item.data.obstacle === 'rotating-gate' ||
-          item.data.obstacle === 'floating-rock';
-        if (item.data.kind !== 'hazard') item.mesh.rotation.y += dt * 2.3;
-        if (item.data.obstacle === 'rotating-gate')
-          item.mesh.rotation.z += dt * 1.8;
-        if (item.data.obstacle === 'floating-rock')
-          item.mesh.rotation.x += dt * 0.45;
-        if (animated) {
+        if (item.data.kind !== 'hazard') {
+          item.mesh.rotation.y += dt * 2.3;
           item.mesh.updateMatrix();
           item.batch.setMatrixAt(item.instanceIndex, item.mesh.matrix);
           this.dirtyItemBatches.add(item.batch);
@@ -597,17 +590,25 @@ export class World {
           );
           onItem(item.data, false);
         } else if (item.data.kind === 'hazard' && sameSide) {
-          const gap = item.data.obstacle === 'bridge-gap';
+          const kind = item.data.obstacle;
+          const gap = kind === 'bridge-gap';
+          const depth = gap
+            ? 1.4
+            : kind === 'van' || kind === 'loader'
+              ? 1.25
+              : kind === 'boulder'
+                ? 0.84
+                : 0.55;
           const collision = collidesWithObstacle(
             z,
             item.data.lane,
             motion.lanePosition,
             motion.duckRemaining > 0,
             motion.verticalPosition > (gap ? 0.18 : 0.48),
-            gap ? 1.4 : 0.55,
+            depth,
             item.data.obstacle,
           );
-          if (!collision && z < (gap ? 1.4 : 0.55)) continue;
+          if (!collision && z < depth) continue;
           item.data.hit = true;
           if (collision)
             this.bursts(item.mesh.position.x, item.mesh.position.y, z, 3, -1);
@@ -640,6 +641,7 @@ export class World {
       dt,
       lane * LANE_SPACING + trackCenterAt(distance) - this.rider.position.x,
       duck ? 'ducking' : jump > 0.08 ? 'jumping' : action,
+      powerups.speed > 0 && !this.reducedMotion,
     );
     updateCamera(
       this.camera,
@@ -668,25 +670,35 @@ export class World {
         this.rider.position.x,
         this.rider.position.y - side * 0.25,
         dt,
+        powerups.speed > 0,
       );
     if (this.landPulse > 0) this.landPulse = Math.max(0, this.landPulse - dt);
     this.landRing.visible = this.effectsEnabled && this.landPulse > 0;
     this.landRing.position.set(
       this.rider.position.x,
-      trackHeightAt(distance) + 0.08,
+      trackHeightAt(distance) - 0.935,
       0,
     );
     this.landRing.scale.setScalar(1 + (0.3 - this.landPulse) * 3);
     if (this.ringPulse > 0) this.ringPulse = Math.max(0, this.ringPulse - dt);
     this.energyRing.visible =
-      this.effectsEnabled && (this.shieldActive || this.ringPulse > 0);
+      this.effectsEnabled && (shieldActive || this.ringPulse > 0);
     this.energyRing.position.copy(this.rider.position);
-    this.energyRing.position.y += 1.35;
+    this.energyRing.position.y += side * 1.35;
     this.energyRing.scale.setScalar(
-      this.shieldActive ? 1 : 0.7 + (0.42 - this.ringPulse) * 2.2,
+      shieldActive ? 1 : 0.7 + (0.42 - this.ringPulse) * 2.2,
     );
-    if (this.graphicsQuality !== 'low' && this.effectsEnabled && speed > 20) {
-      this.speedLines.scale.z = 1 + (speed - 20) * 0.24;
+    if (
+      this.graphicsQuality !== 'low' &&
+      this.effectsEnabled &&
+      !this.reducedMotion &&
+      (speed > 20 || powerups.speed > 0)
+    ) {
+      this.speedLines.scale.z = 1 + Math.max(0, speed - 20) * 0.06;
+      this.speedLines.position.z =
+        powerups.speed > 0 ? (this.elapsed * 19) % 8 : 0;
+      (this.speedLines.material as THREE.MeshBasicMaterial).opacity =
+        powerups.speed > 0 ? 0.62 : 0.24;
       this.speedLines.visible = true;
     } else {
       this.speedLines.visible = false;

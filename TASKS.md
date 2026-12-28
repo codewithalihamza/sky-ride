@@ -224,3 +224,16 @@ The track surface pattern is visible in all three worlds. Cloud Kingdom's tracks
 [Cloud before](docs/screenshots/rendering/before/cloud.png) · [Cloud after](docs/screenshots/rendering/after/cloud.png) · [Neon before](docs/screenshots/rendering/before/neon.png) · [Neon after](docs/screenshots/rendering/after/neon.png) · [River before](docs/screenshots/rendering/before/river.png) · [River after](docs/screenshots/rendering/after/river.png) · [Rider preview](docs/screenshots/rendering/after/rider.png) · [Raw before metrics](docs/screenshots/rendering/before/metrics.json) · [Raw after metrics](docs/screenshots/rendering/after/metrics.json)
 
 The API 37 emulator installed a development-signed copy of the minified release APK and rendered the home screen and a 70 m ride with touch controls and a retained save. The unsigned release artifact remains separate. Emulator diagnostics also reported an edge-swipe gesture monitor timeout, so this smoke test does not establish reliable native gesture latency. [Android home](docs/screenshots/rendering/after/android-home.png) · [Android gameplay](docs/screenshots/rendering/after/android-ride.png)
+
+## Ride controls, survival and world detail
+
+- [x] Added a five-second 35% speed boost with a ten-second recharge, timer ring, instanced twin trails and local sound effects.
+- [x] Added two hearts, 1.75 seconds of protection after damage and one revival per run. One saved crystal restores one heart in the safe center lane with three seconds of protection. The run settles once at the end.
+- [x] Added road vehicles, loaders, logs, boulders, overhead and low barricades and marked bridge gaps. Shared geometry, instanced curbs and pooled trails limit rendering work.
+- [x] Updated rider faces, hair, jackets, articulated limbs, slides, landings, camera framing, lighting, materials, vegetation, city skylines and waterfall shading.
+
+[Boost](docs/screenshots/ride-boost.png) · [Continue](docs/screenshots/ride-continue.png) · [Zephyr](docs/screenshots/interface-home.png)
+
+Lint, 40 Vitest checks, the production build and all 16 Playwright tests passed. Four boot and revival tests passed again after the boost focus and trail adjustments. A separate empty-wallet run verified disabled revival and Back to results. Vite warned about the main bundle exceeding 500 kB.
+
+The 45-second Chrome portrait run averaged 58.9 FPS with a minimum of 29 FPS. Ten fallback readings with four reported CPU cores ranged from 29 to 30 FPS. Physical Android performance remains unverified because no device was connected.

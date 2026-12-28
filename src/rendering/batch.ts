@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-export function mergeStaticMeshes(group: THREE.Group): void {
+export function mergeStaticMeshes(group: THREE.Object3D): void {
   type MeshBucket = { material: THREE.Material; meshes: THREE.Mesh[] };
   const buckets = new Map<string, MeshBucket>();
   for (const object of [...group.children]) {

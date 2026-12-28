@@ -138,10 +138,13 @@ export function createMotionState(): MotionState {
 export function requestJump(state: MotionState): boolean {
   if (state.verticalPosition > 0.001 || state.verticalVelocity > 0)
     return false;
+  state.duckRemaining = 0;
   state.verticalVelocity = JUMP_VELOCITY;
   return true;
 }
 export function requestDuck(state: MotionState): void {
+  if (state.verticalPosition > 0)
+    state.verticalVelocity = Math.min(-6, state.verticalVelocity);
   state.duckRemaining = DUCK_DURATION;
 }
 export function canSwitchGravity(
@@ -222,11 +225,42 @@ export function collidesWithObstacle(
   halfDepth = 0.55,
   obstacle?: ObstacleKind,
 ): boolean {
-  if (Math.abs(obstacleLane - playerLane) > 0.42 || Math.abs(z) > halfDepth)
+  if (Math.abs(obstacleLane - playerLane) > 0.51 || Math.abs(z) > halfDepth)
     return false;
   if (obstacle === 'bridge-gap') return !jumping;
-  if (obstacle === 'low-barrier') return !jumping;
+  if (obstacle === 'low-barrier' || obstacle === 'log') return !jumping;
   if (obstacle === 'high-barrier') return !ducking || jumping;
   if (obstacle) return true;
   return !ducking && !jumping;
+}
+
+export class RideVitals {
+  hearts = 2;
+  immunity = 0;
+  recharge = 0;
+  revived = false;
+  tick(dt: number) {
+    this.immunity = Math.max(0, this.immunity - dt);
+    this.recharge = Math.max(0, this.recharge - dt);
+  }
+  boost(timers: PowerUpTimers) {
+    if (this.recharge > 0 || timers.speed > 0 || !this.hearts) return false;
+    timers.speed = POWERUP_DURATION.speed;
+    this.recharge = timers.speed + 10;
+    return true;
+  }
+  hit() {
+    if (this.immunity > 0 || !this.hearts) return false;
+    this.hearts--;
+    this.immunity = this.hearts ? 1.75 : 0;
+    return true;
+  }
+  revive(wallet: { crystals: number }) {
+    if (this.hearts || this.revived || wallet.crystals < 1) return false;
+    wallet.crystals--;
+    this.revived = true;
+    this.hearts = 1;
+    this.immunity = 3;
+    return true;
+  }
 }

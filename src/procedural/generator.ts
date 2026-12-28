@@ -120,6 +120,8 @@ export class TrackGenerator {
       available[Math.floor(this.random() * available.length)] ?? 'straight';
     if (index < 5) template = index % 2 ? 'coin-path' : 'straight';
     else if (index % 7 === 4) template = 'gravity-switch';
+    if ([5, 8, 11, 14].includes(index) && template === 'moving-platform')
+      template = 'straight';
     if (template === 'broken-bridge' && index % 3 !== 2) template = 'straight';
     const plan = createSegmentPlan(
       index,
@@ -155,21 +157,31 @@ export function createSegmentPlan(
   }));
   const speed = START_SPEED + (MAX_SPEED - START_SPEED) * difficulty;
   const minReact = speed * reactionSeconds;
-  const dangerCount =
-    random() < difficulty * 0.72 && index >= 5 && index % 3 === 2 ? 1 : 0;
-  const hazardLane = dangerCount ? (random() < 0.5 ? -1 : 1) : 99;
+  // Teach one side at a time before mixing lanes. At maximum boost,
+  // three segments still give just over one second between hazards.
+  const opening = index <= 14;
+  const spawn = random() < 0.44 + difficulty * 0.48 || opening;
   if (
-    dangerCount &&
+    spawn &&
+    index >= 5 &&
+    index % 3 === 2 &&
     selected !== 'broken-bridge' &&
     selected !== 'moving-platform'
   ) {
+    const hazardLane = opening
+      ? index < 11
+        ? -1
+        : 1
+      : random() < 0.5
+        ? -1
+        : 1;
     const obstacleKinds: ObstacleKind[] = [
-      'energy-barrier',
-      'rotating-gate',
-      'floating-rock',
+      'van',
+      'loader',
+      'boulder',
       'low-barrier',
       'high-barrier',
-      'gravity-obstacle',
+      'log',
     ];
     const item = {
       kind: 'hazard' as const,

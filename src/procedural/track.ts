@@ -1,3 +1,4 @@
+import { roadObstacle } from './obstacles';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { mergeStaticMeshes } from '../rendering/batch';
@@ -93,7 +94,6 @@ export function disposeTrackResources(): void {
 }
 
 const gold = standard(0xffd768, 0.2, 0.65);
-const purple = standard(0xff648d, 0.28, 0.2);
 
 function ribbon(
   index: number,
@@ -165,9 +165,9 @@ export function createTrackSegment(
     });
   }
   const laneSurface = [
-    paved(palette.edge, 0.64, 0.16),
-    paved(palette.center, 0.7, 0.1),
-    paved(palette.edge, 0.64, 0.16),
+    paved(palette.edge, 0.44, 0.23),
+    paved(palette.center, 0.54, 0.14),
+    paved(palette.edge, 0.44, 0.23),
   ];
   const white = cachedMaterial(
     `lane-white:${palette.glow}`,
@@ -337,13 +337,20 @@ export function createTrackSegment(
   }
   for (const x of [-1.13, 1.13, -3.28, 3.28])
     ribbon(segmentIndex, x - 0.055, x + 0.055, 0.072, white, group);
-  const borderGeometry = new THREE.BoxGeometry(0.72, 0.62, 0.84);
-  const boltGeometry = new THREE.CylinderGeometry(0.055, 0.055, 0.025, 6);
-  const borderInstances = borderMaterials.map(
-    (material) => new THREE.InstancedMesh(borderGeometry, material, 10),
+  const borderGeometry = sharedGeometry(
+    'curb',
+    () => new THREE.BoxGeometry(0.72, 0.62, 0.84),
+  );
+  const boltGeometry = sharedGeometry(
+    'stud',
+    () => new THREE.CylinderGeometry(0.055, 0.055, 0.025, 6),
+  );
+  const borders = new THREE.InstancedMesh(
+    borderGeometry,
+    standard(0xffffff),
+    26,
   );
   const boltInstances = new THREE.InstancedMesh(boltGeometry, metal, 26);
-  const counts = [0, 0, 0];
   let boltCount = 0;
   const dummy = new THREE.Object3D();
   for (let z = -5.5, n = 0; z < 6; z += 0.92, n++) {
@@ -357,7 +364,8 @@ export function createTrackSegment(
       );
       dummy.rotation.set(-Math.atan2(h1 - h0, 0.82), 0, 0);
       dummy.updateMatrix();
-      borderInstances[n % 3].setMatrixAt(counts[n % 3]++, dummy.matrix);
+      borders.setMatrixAt(boltCount, dummy.matrix);
+      borders.setColorAt(boltCount, borderMaterials[n % 3].color);
       dummy.position.set(
         side * 4.21 + trackCenterAt(segmentDistance(segmentIndex, z)),
         trackHeightAt(segmentDistance(segmentIndex, z)) + 0.14,
@@ -368,11 +376,8 @@ export function createTrackSegment(
       boltInstances.setMatrixAt(boltCount++, dummy.matrix);
     }
   }
-  borderInstances.forEach((instances, materialIndex) => {
-    instances.count = counts[materialIndex];
-    instances.instanceMatrix.needsUpdate = true;
-    group.add(instances);
-  });
+  borders.count = boltCount;
+  group.add(borders);
   boltInstances.count = boltCount;
   boltInstances.instanceMatrix.needsUpdate = true;
   group.add(boltInstances);
@@ -671,93 +676,24 @@ export function createTrackSegment(
           }),
       );
     } else {
-      const obstacle = data.obstacle ?? 'energy-barrier';
-      if (obstacle === 'rotating-gate') {
-        key = 'rotating-gate';
-        geometry = sharedGeometry(key, () => {
-          const rim = new THREE.TorusGeometry(0.66, 0.14, 8, 18);
-          const spoke = new THREE.BoxGeometry(1.35, 0.14, 0.19);
-          const merged = mergeGeometries([rim, spoke])!;
-          rim.dispose();
-          spoke.dispose();
-          return merged;
-        });
-        material = purple;
-        item.position.y += 0.92;
-      } else if (obstacle === 'floating-rock') {
-        key = 'floating-rock';
-        geometry = sharedGeometry(
-          key,
-          () => new THREE.DodecahedronGeometry(0.72, 1),
-        );
-        material = standard(0x866f73, 0.9);
-        item.position.y += 0.65;
-        item.scale.set(1, 0.9, 0.8);
-      } else {
-        const height =
-          obstacle === 'high-barrier'
-            ? 2.14
-            : obstacle === 'low-barrier'
-              ? 0.42
-              : 0.82;
-        const frame = appearance?.decorations;
-        const stone = frame === 'desert-safari' || frame === 'jungle-adventure';
-        const industrial =
-          frame === 'modern-city' || frame === 'frozen-heights';
-        const color =
-          obstacle === 'gravity-obstacle'
-            ? 0xc879ff
-            : stone
-              ? 0xd8804d
-              : industrial
-                ? 0xf59b45
-                : 0xff648d;
-        key = `barrier:${height}:${color}`;
-        if (obstacle === 'bridge-gap') {
-          key = 'gap-beacons';
-          geometry = sharedGeometry(key, () => {
-            const near = new THREE.BoxGeometry(1.65, 0.11, 0.23).translate(
-              0,
-              0.12,
-              1.5,
-            );
-            const far = near.clone().translate(0, 0, -3);
-            const merged = mergeGeometries([near, far])!;
-            near.dispose();
-            far.dispose();
-            return merged;
-          });
-          material = basic(0xffb847);
-        } else {
-          geometry = sharedGeometry(key, () => {
-            const parts = [
-              new THREE.BoxGeometry(
-                1.68,
-                stone ? 0.31 : 0.23,
-                stone ? 0.55 : 0.32,
-              ).translate(0, height, 0),
-              ...[-0.54, 0, 0.54].map((x) =>
-                new THREE.BoxGeometry(0.18, 0.21, 0.18).translate(
-                  x,
-                  height,
-                  0.18,
-                ),
-              ),
-              ...[-0.78, 0.78].map((x) =>
-                new THREE.BoxGeometry(0.15, height, 0.22).translate(
-                  x,
-                  height / 2,
-                  0,
-                ),
-              ),
-            ];
-            const merged = mergeGeometries(parts)!;
-            for (const part of parts) part.dispose();
-            return merged;
-          });
-          material = standard(color, 0.29, 0.35);
-        }
-      }
+      // Track ribbons sit 0.935 m below the board origin.
+      item.position.y -= 0.935;
+      const obstacle = data.obstacle ?? 'van';
+      const d = segmentDistance(segmentIndex, data.z);
+      item.rotation.x = Math.atan(
+        (trackHeightAt(d + 1) - trackHeightAt(d - 1)) * 0.5,
+      );
+      key = 'road:' + obstacle;
+      geometry = sharedGeometry(key, () => roadObstacle(obstacle));
+      material = cachedMaterial(
+        'road-paint',
+        () =>
+          new THREE.MeshStandardMaterial({
+            vertexColors: true,
+            roughness: 0.52,
+            metalness: 0.14,
+          }),
+      );
     }
     const batchKey = `${key}:${material.id}`;
     let batch = itemBatches.get(batchKey);
@@ -775,6 +711,8 @@ export function createTrackSegment(
       batch.material,
       batch.entries.length,
     );
+    instances.castShadow = batch.material.vertexColors;
+    instances.receiveShadow = instances.castShadow;
     instances.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     for (let index = 0; index < batch.entries.length; index++) {
       const item = pendingItems[batch.entries[index]!]!;

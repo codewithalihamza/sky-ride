@@ -43,7 +43,7 @@ export function createTerrain(
   const leaf = mat(desert ? 0x89ac54 : 0x308455);
   const leafLight = mat(desert ? 0xabc26a : 0x60ad51);
   const bark = mat(0x70533e);
-  const glass = mat(0x396878, 0.28, 0.31);
+  const glass = mat(0x286682, 0.19, 0.46);
   const window = glow(0x9ac3c7);
   if (city) surfaces.apply(glass, 'facade');
   const time = { value: 0 };
@@ -123,6 +123,18 @@ export function createTerrain(
             bz,
           );
           box(6.3, 0.38, 7.1, ledges, district, bx, -10 + height, bz);
+          box(3.8, 1.32, 4.7, glass, district, bx, height - 9.3, bz);
+          for (const offset of [-1.55, 1.55])
+            box(
+              0.17,
+              height,
+              6.86,
+              ledges,
+              district,
+              bx + offset,
+              height / 2 - 10,
+              bz,
+            );
           for (let row = 1; row < height / 1.65; row++) {
             const y = -10 + row * 1.65;
             box(5.95, 0.44, 6.75, window, district, bx, y, bz);

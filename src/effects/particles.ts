@@ -1,6 +1,11 @@
 import * as THREE from 'three';
 
-export type TrailSystem = ((x: number, y: number, dt: number) => void) & {
+export type TrailSystem = ((
+  x: number,
+  y: number,
+  dt: number,
+  boosted: boolean,
+) => void) & {
   setQuality: (ratio: number) => void;
   dispose: () => void;
 };
@@ -19,44 +24,61 @@ export function createTrail(scene: THREE.Scene): TrailSystem {
     opacity: 0.74,
     depthWrite: false,
   });
-  const pool = Array.from({ length: 28 }, () => {
-    const object = new THREE.Mesh(geometry, material);
-    object.visible = false;
-    scene.add(object);
-    return { object, life: 0 };
-  });
+  const pool = Array.from({ length: 28 }, () => ({
+    x: 0,
+    y: 0,
+    z: 0,
+    life: 0,
+  }));
+  const batch = new THREE.InstancedMesh(geometry, material, pool.length);
+  batch.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  batch.frustumCulled = false;
+  batch.count = 0;
+  scene.add(batch);
+  const dummy = new THREE.Object3D();
   let cursor = 0;
   let timer = 0;
   let activeCount = pool.length;
-  const effect = ((x: number, y: number, dt: number) => {
+  const effect = ((x: number, y: number, dt: number, boosted: boolean) => {
+    material.color.setRGB(
+      boosted ? 0.12 : 0.18,
+      boosted ? 2.4 : 1,
+      boosted ? 3 : 0.88,
+    );
+    material.opacity = boosted ? 0.98 : 0.74;
     timer += dt;
-    if (timer > 0.045) {
+    if (timer > (boosted ? 0.015 : 0.045)) {
       timer = 0;
       const p = pool[cursor++ % activeCount]!;
-      p.object.position.set(x, y, 0.7);
-      p.object.scale.setScalar(1);
-      p.object.visible = true;
+      p.x = x + (boosted ? (cursor % 2 ? 0.43 : -0.43) : 0);
+      p.y = y;
+      p.z = 0.7;
       p.life = 0.36;
     }
+    batch.count = 0;
     for (let i = 0; i < activeCount; i++) {
-      const p = pool[i]!;
+      const p = pool[i];
       if (p.life <= 0) continue;
       p.life -= dt;
-      p.object.position.z += dt * 8;
-      p.object.scale.setScalar(Math.max(0.02, p.life * 2));
-      if (p.life <= 0) p.object.visible = false;
+      p.z += dt * (boosted ? 15 : 8);
+      const size = Math.max(0.02, p.life * 2);
+      dummy.position.set(p.x, p.y, p.z);
+      dummy.scale.set(size, size, size * (boosted ? 14 : 1));
+      dummy.updateMatrix();
+      batch.setMatrixAt(batch.count++, dummy.matrix);
     }
+    batch.instanceMatrix.needsUpdate = true;
   }) as TrailSystem;
   effect.setQuality = (ratio) => {
     activeCount = Math.max(4, Math.floor(pool.length * ratio));
     cursor %= activeCount;
     for (let i = activeCount; i < pool.length; i++) {
       pool[i]!.life = 0;
-      pool[i]!.object.visible = false;
     }
   };
   effect.dispose = () => {
-    for (const particle of pool) scene.remove(particle.object);
+    scene.remove(batch);
+    batch.dispose();
     geometry.dispose();
     material.dispose();
   };

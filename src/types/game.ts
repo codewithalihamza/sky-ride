@@ -1,14 +1,14 @@
 export type Side = 1 | -1;
-export type RunStatus = 'menu' | 'running' | 'paused' | 'over';
+export type RunStatus = 'menu' | 'running' | 'paused' | 'continue' | 'over';
 export type ItemKind = 'coin' | 'hazard';
 export type PowerUpKind = 'magnet' | 'shield' | 'speed' | 'double-score';
 export type ObstacleKind =
-  | 'energy-barrier'
-  | 'rotating-gate'
-  | 'floating-rock'
+  | 'van'
+  | 'loader'
+  | 'boulder'
   | 'low-barrier'
   | 'high-barrier'
-  | 'gravity-obstacle'
+  | 'log'
   | 'bridge-gap';
 export interface TrackItem {
   kind: ItemKind | 'crystal' | 'powerup' | 'reward-box';

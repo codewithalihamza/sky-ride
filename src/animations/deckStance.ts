@@ -1,9 +1,9 @@
 import * as THREE from 'three';
 
 export interface DeckLeg {
-  hip: THREE.Group;
-  knee: THREE.Group;
-  ankle: THREE.Group;
+  hip: THREE.Object3D;
+  knee: THREE.Object3D;
+  ankle: THREE.Object3D;
   deckX: number;
   deckZ: number;
 }

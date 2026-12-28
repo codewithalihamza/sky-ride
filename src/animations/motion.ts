@@ -25,6 +25,7 @@ export function animateRider(
   dt: number,
   laneDelta: number,
   action: RiderAnimation,
+  boosted = false,
 ): void {
   const {
     group,
@@ -42,7 +43,7 @@ export function animateRider(
   group.position.y = smooth(
     group.position.y,
     targetY + Math.sin(elapsed * 8.5) * 0.035,
-    8,
+    action === 'jumping' || action === 'landing' ? 34 : 12,
     dt,
   );
   const signature = rig.personality;
@@ -50,6 +51,22 @@ export function animateRider(
   rig.eyes.scale.y = Math.max(
     0.08,
     Math.min(1, Math.abs(blinkPhase - 3.6) * 17),
+  );
+  rig.eyes.position.x = smooth(
+    rig.eyes.position.x,
+    action === 'idle' ? 0.014 * Math.sin(elapsed * 1.56) : 0,
+    7,
+    dt,
+  );
+  head.rotation.z = smooth(
+    head.rotation.z,
+    action === 'idle'
+      ? 0.065 * Math.sin(elapsed * 1.7)
+      : action === 'collision'
+        ? 0.18
+        : 0,
+    9,
+    dt,
   );
   const turnLean =
     action === 'lean-left' ? 0.12 : action === 'lean-right' ? -0.12 : 0;
@@ -66,7 +83,7 @@ export function animateRider(
   );
   group.rotation.x = smooth(group.rotation.x, 0, 8, dt);
   const airborne =
-    action === 'jumping' ? 0.65 : action === 'landing' ? -0.14 : 0;
+    action === 'jumping' ? 0.65 : action === 'landing' ? -1.1 : 0;
   const coasting = action === 'hoverboarding';
   const idle = action === 'idle';
   const balance =
@@ -79,7 +96,14 @@ export function animateRider(
     : 0;
   const lead = signature % 2 === 0 ? 1 : -1;
   const running = action === 'running' ? Math.sin(elapsed * 12) * 0.46 : 0;
-  const duck = action === 'ducking' ? -0.48 : 0;
+  const duck =
+    action === 'ducking'
+      ? -0.59
+      : action === 'collision'
+        ? -0.28
+        : boosted
+          ? -0.13
+          : 0;
   torso.position.y = smooth(
     torso.position.y,
     1.7 + duck * 0.85 + airborne * 0.1 - (coasting ? 0.16 : 0),
@@ -88,7 +112,7 @@ export function animateRider(
   );
   torso.rotation.x = smooth(
     torso.rotation.x,
-    duck * 0.8 - airborne * 0.25 + (coasting ? 0.23 : 0),
+    -duck * 0.8 - airborne * 0.25 + (coasting ? 0.23 : 0),
     12,
     dt,
   );
@@ -107,7 +131,7 @@ export function animateRider(
   );
   head.position.z = smooth(
     head.position.z,
-    0.015 - duck * 0.9 + (coasting ? 0.25 : 0),
+    0.015 - duck * 1.12 + (coasting ? 0.25 : 0),
     12,
     dt,
   );
@@ -166,13 +190,22 @@ export function animateRider(
   head.rotation.x = smooth(head.rotation.x, duck * 0.25 - salute * 0.08, 9, dt);
   group.rotation.y = smooth(group.rotation.y, Math.PI, 12, dt);
   hair.rotation.z = smooth(hair.rotation.z, -leanTarget * 0.2, 6, dt);
-  const boost =
-    action === 'victory' ? 1.4 : action === 'gravity-switch' ? 1.6 : 1;
+  const boost = boosted
+    ? 2.7
+    : action === 'victory'
+      ? 1.4
+      : action === 'gravity-switch'
+        ? 1.6
+        : 1;
   core.rotation.y += dt * 2.5;
   core.scale.setScalar(0.9 + Math.sin(elapsed * 12) * 0.13);
   for (const trail of trails) {
     trail.scale.y = boost * (0.8 + (Math.sin(elapsed * 15) + 1) * 0.18);
     (trail.material as THREE.MeshBasicMaterial).opacity =
-      action === 'collision' ? 0.08 : 0.42 + Math.sin(elapsed * 10) * 0.14;
+      action === 'collision'
+        ? 0.08
+        : boosted
+          ? 0.85
+          : 0.42 + Math.sin(elapsed * 10) * 0.14;
   }
 }

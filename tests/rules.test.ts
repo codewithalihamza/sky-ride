@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  RideVitals,
   canUnlock,
   collides,
   collidesWithObstacle,
@@ -182,5 +183,46 @@ describe('run rules', () => {
     expect(canSwitchGravity(state, zone, [hazard], 0, 2)).toBe(false);
     expect(switchGravity(state, zone, [hazard])).toBe(false);
     expect(state.side).toBe(1);
+  });
+});
+
+describe('ride survival', () => {
+  it('absorbs clustered impacts, charges once and protects the resumed rider', () => {
+    const v = new RideVitals(),
+      wallet = { crystals: 0 };
+    expect(v.hit()).toBe(true);
+    v.tick(1);
+    expect(v.hit()).toBe(false);
+    expect(v.hearts).toBe(1);
+    v.tick(0.76);
+    expect(v.hit()).toBe(true);
+    expect(v.revive(wallet)).toBe(false);
+    wallet.crystals = 2;
+    expect(v.revive(wallet)).toBe(true);
+    v.tick(2.99);
+    expect(v.hit()).toBe(false);
+    v.tick(0.02);
+    expect(v.hit()).toBe(true);
+    expect(v.revive(wallet)).toBe(false);
+    expect(wallet.crystals).toBe(1);
+  });
+  it('recharges separately from pickup duration', () => {
+    const v = new RideVitals(),
+      powers = createPowerUpTimers();
+    expect(v.boost(powers)).toBe(true);
+    expect(powers.speed).toBe(5);
+    advancePowerUpsInPlace(powers, 5);
+    v.tick(5);
+    expect(v.boost(powers)).toBe(false);
+    v.tick(10);
+    expect(v.boost(powers)).toBe(true);
+  });
+  it('clears logs but not vans on a jump', () => {
+    expect(collidesWithObstacle(0.2, 1, 0.8, false, true, 0.55, 'log')).toBe(
+      false,
+    );
+    expect(collidesWithObstacle(1, 1, 0.8, false, true, 1.25, 'van')).toBe(
+      true,
+    );
   });
 });

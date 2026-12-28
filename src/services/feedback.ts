@@ -171,6 +171,7 @@ export function feedback(
     | 'nearMiss'
     | 'jump'
     | 'land'
+    | 'slide'
     | 'speed'
     | 'menu'
     | 'reward',
@@ -186,12 +187,18 @@ export function feedback(
     jump: 'jump',
     land: 'land',
     speed: 'boost',
+    slide: undefined,
     menu: undefined,
     reward: undefined,
   };
   if (soundEnabled && (kind === 'menu' || kind === 'reward')) {
     const cue = worldSounds.play(kind);
     worldSounds.volume(kind === 'menu' ? 0.35 : 0.65, cue);
+  }
+  if (soundEnabled && kind === 'slide') {
+    const cue = effects.play('land');
+    effects.rate(1.55, cue);
+    effects.volume(0.25, cue);
   }
   if (audio[kind]) play(audio[kind]!);
   if (!hapticsEnabled) return;
@@ -211,6 +218,7 @@ export function feedback(
       'shield',
       'jump',
       'land',
+      'speed',
     ].includes(kind)
   )
     void Haptics.impact({ style }).catch(() => undefined);

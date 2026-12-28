@@ -8,7 +8,16 @@ export function createForest(parent: THREE.Group): (time: number) => void {
     (color) => new THREE.MeshStandardMaterial({ color, flatShading: true }),
   );
   const trunk = new THREE.CylinderGeometry(0.18, 0.58, 1, 7);
-  const crown = new THREE.ConeGeometry(1, 1, 8);
+  const crown = new THREE.LatheGeometry(
+    [
+      new THREE.Vector2(0.04, -0.49),
+      new THREE.Vector2(1, -0.42),
+      new THREE.Vector2(0.68, -0.23),
+      new THREE.Vector2(0.81, -0.2),
+      new THREE.Vector2(0.02, 0.54),
+    ],
+    9,
+  );
   const time = { value: 0 };
   for (const material of foliage) vegetationWind(material, time);
   for (let grove = 0; grove < 12; grove++) {
@@ -26,7 +35,7 @@ export function createForest(parent: THREE.Group): (time: number) => void {
           crown,
           foliage[layer],
           cell,
-          x,
+          x + layer * 0.14 * side,
           -5 + height * (0.58 + layer * 0.19),
           z,
         ).scale.set(radius, height * 0.52, radius);

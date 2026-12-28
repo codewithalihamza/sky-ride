@@ -33,14 +33,14 @@ export function updateCamera(
   );
   camera.position.y = smooth(
     camera.position.y,
-    riderY + side * (5.15 + Math.max(0, side * riseAhead) * 0.55),
+    riderY + side * (5.69 + Math.max(0, side * riseAhead) * 0.55),
     4,
     dt,
   );
   camera.position.z = smooth(camera.position.z, 12.9 + speedRatio * 0.8, 3, dt);
   camera.lookAt(
     riderX * 0.23 + upcomingCenter * 0.7,
-    riderY + side * 0.65 + riseAhead * 0.44,
+    riderY + side * 0.48 + riseAhead * 0.44,
     -20 - speedRatio * 4,
   );
 }

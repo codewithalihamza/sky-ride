@@ -1,3 +1,4 @@
+import type { RideVitals } from '../gameplay/rules';
 import { feedback } from '../services/feedback';
 import { RIDERS } from '../config/riders';
 import { Minimap } from './minimap';
@@ -80,6 +81,27 @@ export class Screen {
   onResume = (): void => undefined;
   onPause = (): void => undefined;
   onHome = (): void => undefined;
+  onBoost = (): void => undefined;
+  onFinish = (): void => undefined;
+  onRevive = (): void => undefined;
+  vitals(v: RideVitals, speed: number) {
+    const hearts = this.root.querySelector<HTMLElement>('#hearts')!;
+    hearts.dataset.hp = String(v.hearts);
+    hearts.setAttribute('aria-label', v.hearts + ' of 2 hearts');
+    hearts.classList.toggle('protected', v.immunity > 0);
+    const boost = this.root.querySelector<HTMLButtonElement>('#boost')!;
+    boost.disabled = speed > 0 || v.recharge > 0;
+    boost.classList.toggle('active', speed > 0);
+    boost.style.setProperty(
+      '--charge',
+      (speed ? speed / 5 : 1 - Math.min(1, v.recharge / 10)) * 360 + 'deg',
+    );
+    boost.querySelector('small')!.textContent = speed
+      ? speed.toFixed(1) + 's'
+      : v.recharge
+        ? Math.ceil(v.recharge) + 's'
+        : '';
+  }
   onEnd = (): void => undefined;
   onGravity = (): void => undefined;
   onAction: (action: Action) => void = () => undefined;
@@ -100,18 +122,28 @@ export class Screen {
   saveData: import('../storage/save').SaveData | undefined;
   constructor(root: HTMLElement) {
     this.root = root;
-    root.innerHTML = `<div class="game-frame"><div class="world" id="world"></div><div class="vignette"></div><div id="play-ui" hidden><div class="hud"><div><small>SCORE</small><strong id="score">0</strong></div><div><small>DISTANCE</small><strong id="distance">0 m</strong></div><div><small>COINS</small><strong id="coins">0</strong></div><button id="pause" aria-label="Pause game">${icon('pause')}</button><canvas id="minimap" width="108" height="120" role="img" aria-label="Upcoming track, pickups and hazards"></canvas></div><div class="flight-readouts"><div id="level-mission" hidden></div><div id="side" class="side-badge"></div><div id="powerups" class="powerup-hud"></div></div><div class="touch-actions"><button id="left" aria-label="Move left">&#8592;<small>LEFT</small></button><button id="right" aria-label="Move right">&#8594;<small>RIGHT</small></button><button id="jump" aria-label="Jump">↑<small>JUMP</small></button><button id="duck" aria-label="Duck">↓<small>DUCK</small></button><button id="gravity" aria-label="Switch gravity">⇅<small>GRAVITY</small></button></div><div class="bottom-hint">SWIPE TO STEER · ↑ JUMP · ↓ DUCK</div></div><section id="panel" class="panel"></section><div id="splash" role="status"><img class="splash-app-logo" src="${appLogo}" alt="Sky Ride" width="280" height="280"><p>RIDE THE SKY. DEFY GRAVITY.</p><div class="loading-track"></div><small>ENTERING CLOUD KINGDOM</small></div></div>`;
+    root.innerHTML = `<div class="game-frame"><div class="world" id="world"></div><div class="vignette"></div><div id="play-ui" hidden><div class="hud"><div><small>SCORE</small><strong id="score">0</strong></div><div><small>DISTANCE</small><strong id="distance">0 m</strong></div><div><small>COINS</small><strong id="coins">0</strong></div><button id="pause" aria-label="Pause game">${icon('pause')}</button><canvas id="minimap" width="108" height="120" role="img" aria-label="Upcoming track, pickups and hazards"></canvas></div><button id="boost" aria-label="Speed boost"><svg viewBox="0 0 32 36"><path fill="#fff48e" stroke="#ffae36" stroke-width="2" d="M15 2h13L18 15h9L6 34l6-15H5Z"/></svg><small></small></button><div class="flight-readouts"><div id="hearts" role="img"><i>&#9829;</i><i>&#9829;</i></div><div id="level-mission" hidden></div><div id="side" class="side-badge"></div><div id="powerups" class="powerup-hud"></div></div><div class="touch-actions"><button id="left" aria-label="Move left">&#8592;<small>LEFT</small></button><button id="right" aria-label="Move right">&#8594;<small>RIGHT</small></button><button id="jump" aria-label="Jump">↑<small>JUMP</small></button><button id="duck" aria-label="Duck">↓<small>DUCK</small></button><button id="gravity" aria-label="Switch gravity">⇅<small>GRAVITY</small></button></div><div class="bottom-hint">SWIPE TO STEER · ↑ JUMP · ↓ DUCK</div></div><section id="panel" class="panel"></section><div id="splash" role="status"><img class="splash-app-logo" src="${appLogo}" alt="Sky Ride" width="280" height="280"><p>RIDE THE SKY. DEFY GRAVITY.</p><div class="loading-track"></div><small>ENTERING CLOUD KINGDOM</small></div></div>`;
     this.minimap = new Minimap(
       root.querySelector<HTMLCanvasElement>('#minimap')!,
     );
     root.addEventListener('click', (event) => {
       if (
         event.target instanceof Element &&
-        event.target.closest('button:not(:disabled)')
+        event.target.closest(
+          'button:not(:disabled):not(#boost):not(#jump):not(#duck):not(#gravity)',
+        )
       )
         feedback('menu');
     });
     this.panel = root.querySelector('#panel')!;
+    this.bind(
+      '#boost',
+      () => {
+        root.querySelector<HTMLButtonElement>('#boost')!.blur();
+        this.onBoost();
+      },
+      root,
+    );
     this.bind('#pause', () => this.onPause(), root);
     this.bind('#left', () => this.onAction('left'), root);
     this.bind('#right', () => this.onAction('right'), root);
@@ -195,6 +227,7 @@ export class Screen {
     }
     if (this.snapshot?.status === 'running') this.onPause();
     else if (this.snapshot?.status === 'paused') this.onResume();
+    else if (this.snapshot?.status === 'continue') this.onFinish();
     else if (this.snapshot?.status === 'over') this.onHome();
   }
   setGravityState(available: boolean, cooldown: number, side: number): void {
@@ -214,7 +247,7 @@ export class Screen {
   setPowerups(timers: PowerUpTimers, combo: number): void {
     const markup =
       Object.entries(timers)
-        .filter(([, value]) => value > 0)
+        .filter(([key, value]) => key !== 'speed' && value > 0)
         .map(
           ([key, value]) =>
             `<span>${key.toUpperCase()} ${key === 'shield' ? 'READY' : `${value.toFixed(0)}s`}</span>`,
@@ -245,7 +278,15 @@ export class Screen {
     this.root.querySelector('#score')!.textContent = s.score.toLocaleString();
     this.root.querySelector('#distance')!.textContent =
       `${Math.floor(s.distance)} m`;
-    this.root.querySelector('#coins')!.textContent = `● ${s.runCoins}`;
+    const counter = this.root.querySelector('#coins')!;
+    if (
+      s.status === 'running' &&
+      s.runCoins &&
+      !counter.textContent?.endsWith(' ' + s.runCoins) &&
+      !this.profile.reducedMotion
+    )
+      counter.animate([{ transform: 'scale(1.24)', color: '#fff' }, {}], 230);
+    counter.textContent = `● ${s.runCoins}`;
     this.root.querySelector<HTMLElement>('#play-ui')!.hidden =
       s.status !== 'running';
     this.panel.hidden = s.status === 'running';
@@ -266,7 +307,11 @@ export class Screen {
       `<header>${button('back', '‹ Back')}<h2 tabindex="-1">${title}</h2><span class="crystals">◆ ${p.crystals}</span></header>`;
     const stats = (entries: [string, string | number][]) =>
       `<div class="stats-grid">${entries.map(([name, value]) => `<div><small>${name}</small><strong>${value}</strong></div>`).join('')}</div>`;
-    if (this.page === 'home' && s.status === 'paused') {
+    if (s.status === 'continue') {
+      this.panel.innerHTML = `<div class="modal"><p class="eyebrow">ONE REVIVAL PER RIDE</p><h2 tabindex="-1">CONTINUE?</h2><div class="final-score">${s.score.toLocaleString()}</div><p>${Math.floor(s.distance)} m &middot; ${s.runCoins} coins</p><p>Keep your ride with one heart and 3s protection.</p><p>Saved diamonds &#9670; ${this.crystalBalance}</p>${button('revive', 'Continue &nbsp; &#9670; 1', true)}${button('finish', 'End ride')}</div>`;
+      this.panel.querySelector<HTMLButtonElement>('#revive')!.disabled =
+        this.crystalBalance < 1;
+    } else if (this.page === 'home' && s.status === 'paused') {
       this.panel.innerHTML = `<div class="modal"><p class="eyebrow">TAKE A BREATH</p><h2 tabindex="-1">PAUSED</h2><p>The sky can wait.</p>${button('resume', 'CONTINUE RIDE', true)}${button('settings', 'Settings')}${button('restart', 'Restart ride')}${button('end', 'End ride')}${button('home', 'Home')}</div>`;
     } else if (this.page === 'home' && s.status === 'over') {
       this.panel.innerHTML = `<div class="modal"><p class="eyebrow ${this.newRecord && !this.levelReward ? 'record' : ''}">${this.levelReward ? 'MISSION RESULTS' : this.crashed ? 'COLLISION' : this.newRecord ? 'NEW RECORD' : 'RIDE COMPLETE'}</p><h2 tabindex="-1">${this.levelReward ? 'LEVEL COMPLETE' : this.crashed ? 'RIDE ENDED' : 'SKY LEGEND'}</h2><div class="final-score">${s.score.toLocaleString()}</div>${stats(
@@ -528,6 +573,8 @@ export class Screen {
     this.bind('#next-level', () => this.onLevel((this.levelIndex ?? 0) + 1));
     this.bind('#resume', () => this.onResume());
     this.bind('#home', () => this.onHome());
+    this.bind('#finish', () => this.onFinish());
+    this.bind('#revive', () => this.onRevive());
     this.bind('#end', () => this.onEnd());
     for (const page of [
       'levels',
