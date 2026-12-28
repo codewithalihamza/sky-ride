@@ -1,0 +1,33 @@
+
+> sky-ride@0.1.0 test:e2e
+> playwright test --workers=1
+
+
+Running 14 tests using 1 worker
+
+node.exe : (node:4692) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+At line:1 char:1
++ & "C:\Program Files\nodejs/node.exe" "C:\Program Files\nodejs/node_mo ...
++ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: ((node:4692) War... env being set.:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+(Use `node --trace-warnings ...` to show where the warning was created)
+  ok  1 tests\e2e\boot.spec.ts:3:1 › starts a ride, maps keyboard controls, gravity and pause (3.9s)
+  ok  2 tests\e2e\boot.spec.ts:22:1 › touch action buttons are available during mobile play (2.7s)
+  ok  3 tests\e2e\boot.spec.ts:49:1 › supports swipe controls without console errors or portrait overflow (8.8s)
+  ok  4 tests\e2e\controls.spec.ts:3:1 › control modes apply immediately, persist, and teach only the selected gestures (11.8s)
+  ok  5 tests\e2e\controls.spec.ts:111:1 › shared input rejects canceled gestures, duplicate swipes, and button-mode double taps (1.6s)
+  ok  6 tests\e2e\environment.spec.ts:3:1 › renders the cinematic Cloud Kingdom on phone and desktop (6.4s)
+  ok  7 tests\e2e\environment.spec.ts:24:1 › previews and equips all four distinct worlds (3.5s)
+  ok  8 tests\e2e\garage.spec.ts:2:1 › offline garage unlocks hoverboard once and equips it (2.8s)
+  ok  9 tests\e2e\interface.spec.ts:2:1 › all menu screens, previews, settings persistence and tutorial (15.3s)
+  ok 10 tests\e2e\interface.spec.ts:116:1 › compact portrait keeps navigation reachable (2.4s)
+  ok 11 tests\e2e\interface.spec.ts:133:1 › garage unlocks persist and previewing does not spend coins (3.6s)
+  ok 12 tests\e2e\interface.spec.ts:162:1 › backgrounding pauses the run and requires explicit resume (2.5s)
+Browser scene memory sample {"startGeometries":303,"endGeometries":303,"endText":"SKY RIDE DEV  WEBGL OK\n60 FPS  16.7 ms\n405 draw calls  115,702 tris\n418 objects  303 geometries  5 textures\nDPR 1.00  JS heap 32 / 4192 MB"}
+Extended browser performance diagnostics {"samples":49,"averageFps":59.91836734693877,"minFps":58,"maxFrameMs":17.2,"geometryDrift":34,"heapDriftMb":-17}
+  ok 13 tests\e2e\performance.spec.ts:3:1 › quality presets, context recovery and a 45 second mobile render session (55.7s)
+  ok 14 tests\e2e\progression.spec.ts:2:1 › versioned save migrates legacy data and reset is confirmed (2.7s)
+
+  14 passed (2.1m)

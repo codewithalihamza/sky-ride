@@ -14,14 +14,14 @@ test('renders the cinematic Cloud Kingdom on phone and desktop', async ({
     await expect(page.locator('canvas')).toBeVisible();
     await page.waitForTimeout(1600);
     await page.screenshot({
-      path: `docs/screenshots/${viewport.name}-preview.png`,
+      path: test.info().outputPath(`${viewport.name}-preview.png`),
     });
     expect(errors).toEqual([]);
     await page.close();
   }
 });
 
-test('previews and equips all four distinct worlds', async ({ page }) => {
+test('previews and equips all five distinct worlds', async ({ page }) => {
   const errors: string[] = [];
   page.on('pageerror', (error) => errors.push(error.message));
   await page.addInitScript(() => {
@@ -30,7 +30,7 @@ test('previews and equips all four distinct worlds', async ({ page }) => {
       'CapacitorStorage.sky-ride-profile-v1',
       JSON.stringify({
         coins: 1000,
-        unlockedEnvironments: [0, 1, 2, 3],
+        unlockedEnvironments: [0, 1, 2, 3, 4],
       }),
     );
   });
@@ -44,6 +44,7 @@ test('previews and equips all four distinct worlds', async ({ page }) => {
     'Neon City',
     'Sunset Valley',
     'Frozen Heights',
+    'Sky Forest',
   ]) {
     await page.getByRole('button', { name: new RegExp(name) }).click();
     await expect(
@@ -57,6 +58,7 @@ test('previews and equips all four distinct worlds', async ({ page }) => {
   }
   await page.getByRole('button', { name: '‹ Back' }).click();
   await page.getByRole('button', { name: /START RIDE/ }).click();
-  await expect(page.locator('#score')).toBeVisible();
+  await expect(page.locator('#distance')).toHaveText(/^[1-9]\d m$/);
+  await page.screenshot({ path: test.info().outputPath('sky-forest.png') });
   expect(errors).toEqual([]);
 });

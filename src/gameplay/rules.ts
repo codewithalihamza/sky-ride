@@ -222,8 +222,11 @@ export function collidesWithObstacle(
   halfDepth = 0.55,
   obstacle?: ObstacleKind,
 ): boolean {
-  if (obstacleLane !== playerLane || Math.abs(z) > halfDepth) return false;
+  if (Math.abs(obstacleLane - playerLane) > 0.42 || Math.abs(z) > halfDepth)
+    return false;
+  if (obstacle === 'bridge-gap') return !jumping;
   if (obstacle === 'low-barrier') return !jumping;
-  if (obstacle === 'high-barrier') return !ducking;
+  if (obstacle === 'high-barrier') return !ducking || jumping;
+  if (obstacle) return true;
   return !ducking && !jumping;
 }

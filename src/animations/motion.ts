@@ -28,6 +28,8 @@ export function animateRider(
   const {
     group,
     boardRoot,
+    torso,
+    head,
     leftArm,
     rightArm,
     leftLeg,
@@ -36,10 +38,10 @@ export function animateRider(
     core,
     trails,
   } = rig;
-  group.position.x = smooth(group.position.x, targetX, 8, dt);
+  group.position.x = targetX;
   group.position.y = smooth(
     group.position.y,
-    targetY + Math.sin(elapsed * 8.5) * 0.045,
+    targetY + Math.sin(elapsed * 8.5) * 0.035,
     8,
     dt,
   );
@@ -50,12 +52,53 @@ export function animateRider(
     -0.38,
     0.38,
   );
-  group.rotation.z = smooth(group.rotation.z, leanTarget, 7, dt);
-  group.rotation.x = smooth(group.rotation.x, side === 1 ? 0 : Math.PI, 8, dt);
+  group.rotation.z = smooth(
+    group.rotation.z,
+    (side === 1 ? 0 : Math.PI) + leanTarget,
+    7,
+    dt,
+  );
+  group.rotation.x = smooth(group.rotation.x, 0, 8, dt);
   const airborne =
     action === 'jumping' ? 0.65 : action === 'landing' ? -0.14 : 0;
   const duck = action === 'ducking' ? -0.48 : 0;
-  boardRoot.position.y = 0.025 + Math.sin(elapsed * 5.5) * 0.055 + airborne;
+  torso.position.y = smooth(
+    torso.position.y,
+    1.7 + duck * 0.85 + airborne * 0.1,
+    15,
+    dt,
+  );
+  torso.rotation.x = smooth(
+    torso.rotation.x,
+    duck * 0.8 - airborne * 0.25,
+    12,
+    dt,
+  );
+  head.position.y = smooth(
+    head.position.y,
+    2.54 + duck * 1.65 + airborne * 0.1,
+    16,
+    dt,
+  );
+  head.position.z = smooth(head.position.z, 0.015 - duck * 0.9, 12, dt);
+  leftArm.rotation.x = smooth(
+    leftArm.rotation.x,
+    airborne * 0.55 + duck,
+    10,
+    dt,
+  );
+  rightArm.rotation.x = smooth(
+    rightArm.rotation.x,
+    -airborne * 0.55 + duck,
+    10,
+    dt,
+  );
+  boardRoot.position.y = smooth(
+    boardRoot.position.y,
+    0.025 + Math.sin(elapsed * 5.5) * 0.035,
+    12,
+    dt,
+  );
   boardRoot.rotation.z = smooth(boardRoot.rotation.z, -leanTarget * 0.5, 8, dt);
   leftArm.rotation.z = smooth(
     leftArm.rotation.z,
@@ -81,7 +124,7 @@ export function animateRider(
     9,
     dt,
   );
-  group.position.y += duck;
+  group.rotation.y = smooth(group.rotation.y, Math.PI, 12, dt);
   hair.rotation.z = smooth(hair.rotation.z, -leanTarget * 0.2, 6, dt);
   const boost =
     action === 'victory' ? 1.4 : action === 'gravity-switch' ? 1.6 : 1;

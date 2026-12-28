@@ -1,6 +1,11 @@
+import {
+  DEFAULT_CONTROLS,
+  normalizeControls,
+  type ControlSettings,
+} from '../config/controls';
 import { Preferences } from '@capacitor/preferences';
 import type { GraphicsQuality } from '../config/graphics';
-export interface Profile {
+export interface Profile extends ControlSettings {
   crystals: number;
   character: number;
   environment: number;
@@ -28,6 +33,7 @@ export const freshProfile = (): Profile => ({
   haptics: true,
   reducedMotion: false,
   graphicsQuality: 'auto',
+  ...DEFAULT_CONTROLS,
   runs: 0,
   distance: 0,
   coins: 0,
@@ -59,6 +65,7 @@ export async function loadProfile(): Promise<Profile> {
       )
         Object.assign(p, { [key]: v });
     }
+    Object.assign(p, normalizeControls(data));
     p.graphicsQuality = ['auto', 'low', 'medium', 'high'].includes(
       String(data.graphicsQuality),
     )
@@ -78,8 +85,8 @@ export async function loadProfile(): Promise<Profile> {
   } catch {
     /* Offline defaults remain playable. */
   }
-  p.character = Math.min(2, Math.floor(p.character));
-  p.environment = Math.min(3, Math.floor(p.environment));
+  p.character = Math.min(4, Math.floor(p.character));
+  p.environment = Math.min(4, Math.floor(p.environment));
   refreshDay(p);
   return p;
 }

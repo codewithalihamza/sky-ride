@@ -4,7 +4,13 @@ import {
   SEGMENT_LENGTH,
   START_SPEED,
 } from '../config/game';
-import type { GravityZone, ObstacleKind, PowerUpKind, Side, TrackItem } from '../types/game';
+import type {
+  GravityZone,
+  ObstacleKind,
+  PowerUpKind,
+  Side,
+  TrackItem,
+} from '../types/game';
 
 export type SegmentTemplate =
   | 'straight'
@@ -30,7 +36,14 @@ export interface SpawnPoint {
   lane: number;
   side: Side;
   z: number;
-  kind: 'coin' | 'hazard' | 'crystal' | 'powerup' | 'decoration' | 'boost' | 'platform';
+  kind:
+    | 'coin'
+    | 'hazard'
+    | 'crystal'
+    | 'powerup'
+    | 'decoration'
+    | 'boost'
+    | 'platform';
 }
 export interface SegmentPlan {
   index: number;
@@ -101,10 +114,12 @@ export class TrackGenerator {
       (template) =>
         template !== this.priorTemplate && template !== this.priorPriorTemplate,
     );
-    if (index < 3) available = ['straight', 'coin-path', 'straight'];
+
     let template =
       available[Math.floor(this.random() * available.length)] ?? 'straight';
-    if (index % 7 === 4) template = 'gravity-switch';
+    if (index < 5) template = index % 2 ? 'coin-path' : 'straight';
+    else if (index % 7 === 4) template = 'gravity-switch';
+    if (template === 'broken-bridge' && index % 3 !== 2) template = 'straight';
     const plan = createSegmentPlan(
       index,
       this.random,
@@ -139,14 +154,22 @@ export function createSegmentPlan(
   }));
   const speed = START_SPEED + (MAX_SPEED - START_SPEED) * difficulty;
   const minReact = speed * reactionSeconds;
-  const dangerCount = random() < difficulty * 0.72 ? 1 : 0;
+  const dangerCount =
+    random() < difficulty * 0.72 && index >= 5 && index % 3 === 2 ? 1 : 0;
   const hazardLane = dangerCount ? (random() < 0.5 ? -1 : 1) : 99;
   if (
     dangerCount &&
     selected !== 'broken-bridge' &&
     selected !== 'moving-platform'
   ) {
-    const obstacleKinds: ObstacleKind[] = ['energy-barrier', 'rotating-gate', 'floating-rock', 'low-barrier', 'high-barrier', 'gravity-obstacle'];
+    const obstacleKinds: ObstacleKind[] = [
+      'energy-barrier',
+      'rotating-gate',
+      'floating-rock',
+      'low-barrier',
+      'high-barrier',
+      'gravity-obstacle',
+    ];
     const item = {
       kind: 'hazard' as const,
       lane: hazardLane,
@@ -160,6 +183,7 @@ export function createSegmentPlan(
   }
   const safeLanes = [-1, 0, 1].filter(
     (lane) =>
+      (selected !== 'broken-bridge' || lane !== 1) &&
       !items.some(
         (item) =>
           item.kind === 'hazard' && item.lane === lane && item.side === 1,
@@ -181,7 +205,8 @@ export function createSegmentPlan(
     gravityZone ||
     random() > 0.52
   ) {
-    const lane = safeLanes[Math.floor(random() * safeLanes.length)] ?? 0;
+    const lane =
+      index < 5 ? 0 : (safeLanes[Math.floor(random() * safeLanes.length)] ?? 0);
     const side: Side = gravityZone?.route === 'upper' ? -1 : 1;
     for (let i = 0; i < 3; i++) {
       const z = -3.4 + i * 2.45;
@@ -191,7 +216,14 @@ export function createSegmentPlan(
   }
   if (random() < 0.055) {
     const lane = safeLanes[Math.floor(random() * safeLanes.length)] ?? 0;
-    items.push({ kind: 'crystal', lane, side: 1, z: -1.8, hit: false, value: 5 });
+    items.push({
+      kind: 'crystal',
+      lane,
+      side: 1,
+      z: -1.8,
+      hit: false,
+      value: 5,
+    });
     collectibles.push({ lane, side: 1, z: -1.8, kind: 'crystal' });
   }
   const powerUps: PowerUpKind[] = ['magnet', 'shield', 'speed', 'double-score'];
@@ -229,8 +261,15 @@ export function createSegmentPlan(
   );
   const arch = selected === 'gravity-switch' || selected === 'cinematic-ramp';
   if (selected === 'broken-bridge') {
-    items.push({ kind: 'hazard', lane: 0, side: 1, z: 0, hit: false });
-    obstacles.push({ lane: 0, side: 1, z: 0, kind: 'hazard' });
+    items.push({
+      kind: 'hazard',
+      lane: 1,
+      side: 1,
+      z: 0,
+      hit: false,
+      obstacle: 'bridge-gap',
+    });
+    obstacles.push({ lane: 1, side: 1, z: 0, kind: 'hazard' });
   }
   const finalSafe = [-1, 0, 1].filter(
     (lane) =>

@@ -1,12 +1,10 @@
-<vector xmlns:android="http://schemas.android.com/apk/res/android"
-    android:width="108dp"
-    android:height="108dp"
-    android:viewportWidth="108"
-    android:viewportHeight="108">
-    <path
-        android:fillColor="#23E9CF"
-        android:pathData="M14,54L42,22h14L42,43h24L27,86h-5L38,61H14z" />
-    <path
-        android:fillColor="#FFD368"
-        android:pathData="M68,69h16v5H68z" />
-</vector>
+<?xml version="1.0" encoding="utf-8"?>
+<inset xmlns:android="http://schemas.android.com/apk/res/android"
+    android:insetLeft="23.15%"
+    android:insetTop="23.15%"
+    android:insetRight="23.15%"
+    android:insetBottom="23.15%">
+    <bitmap android:src="@drawable/sky_ride_logo"
+        android:gravity="fill"
+        android:filter="true" />
+</inset>

@@ -573,7 +573,7 @@ progress {
   letter-spacing: 1px;
 }
 .tutorial-stage {
-  pointer-events: none;
+  pointer-events: auto;
 }
 .page-tutorial .selection-bottom p {
   font-size: 12px;
@@ -704,4 +704,127 @@ progress {
     flex: none;
     height: 180px;
   }
+}
+
+/* Thumb controls remain outside the central racing sightline. */
+.touch-actions[hidden],
+.bottom-hint[hidden] {
+  display: none !important;
+}
+.touch-actions {
+  left: 12px;
+  right: 12px;
+  bottom: max(20px, env(safe-area-inset-bottom));
+  display: grid;
+  grid-template-columns:
+    repeat(2, min(var(--control-size, 56px), calc((100vw - 104px) / 4)))
+    1fr repeat(2, min(var(--control-size, 56px), calc((100vw - 104px) / 4)));
+  gap: 8px;
+  align-items: end;
+}
+.touch-actions button {
+  width: min(var(--control-size, 56px), calc((100vw - 104px) / 4));
+  height: var(--control-size, 56px);
+  min-height: 48px;
+  border-radius: 20px;
+  background: rgb(8 30 51 / var(--control-opacity, 0.7));
+  border: 1px solid #b3fff34d;
+  backdrop-filter: blur(8px);
+  font-size: 24px;
+  padding: 4px;
+}
+.touch-actions #gravity {
+  grid-column: 3;
+  grid-row: 1;
+  justify-self: center;
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  font-size: 20px;
+}
+.touch-actions #jump {
+  grid-column: 4;
+  grid-row: 1;
+}
+.touch-actions #duck {
+  grid-column: 5;
+  grid-row: 1;
+}
+.touch-actions button:active {
+  transform: scale(0.9);
+  background-color: #137f89;
+}
+.touch-actions small {
+  font-size: 8px;
+  letter-spacing: 0.5px;
+}
+.control-settings h3 {
+  color: #60eadb;
+  font-size: 12px;
+  letter-spacing: 2px;
+  margin-top: 24px;
+}
+.setting input[type='range'] {
+  width: 110px;
+  accent-color: #46e6d2;
+  min-height: 48px;
+}
+.control-settings .muted {
+  line-height: 1.6;
+}
+@media (max-width: 360px) {
+  .touch-actions {
+    gap: 4px;
+    left: 8px;
+    right: 8px;
+    grid-template-columns: repeat(2, min(var(--control-size), 52px)) 1fr repeat(
+        2,
+        min(var(--control-size), 52px)
+      );
+  }
+  .touch-actions button {
+    width: min(var(--control-size), 52px);
+  }
+}
+
+/* Original supplied artwork; scaling and rounded presentation use layout only. */
+.splash-app-logo {
+  width: min(66vw, 280px, 44vh);
+  height: auto;
+  aspect-ratio: 1;
+  object-fit: contain;
+  border-radius: 25%;
+  box-shadow: 0 16px 56px #0005;
+  animation: enter 0.7s ease-out;
+}
+.home-title .logo {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+.menu-app-logo {
+  flex: 0 0 auto;
+  width: clamp(38px, 10vw, 52px);
+  height: auto;
+  aspect-ratio: 1;
+  object-fit: contain;
+  border-radius: 25%;
+  margin-right: 2px;
+}
+
+#level-mission:not([hidden]) {
+  position: absolute;
+  top: calc(env(safe-area-inset-top) + 100px);
+  left: 50%;
+  transform: translateX(-50%);
+  width: max-content;
+  max-width: calc(100% - 22px);
+  padding: 5px 10px;
+  border-radius: 10px;
+  background: #102638e8;
+  color: #efffff;
+  font-size: 0.7rem;
+  text-align: center;
+  pointer-events: none;
 }

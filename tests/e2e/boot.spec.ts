@@ -29,7 +29,14 @@ test('touch action buttons are available during mobile play', async ({
   });
   const page = await context.newPage();
   await page.goto('/');
+  await page.getByRole('button', { name: /Settings/ }).click();
+  await page
+    .getByRole('combobox', { name: 'Control mode' })
+    .selectOption('buttons');
+  await page.locator('#back').click();
   await page.getByRole('button', { name: /start ride/i }).click();
+  await expect(page.getByRole('button', { name: 'Move left' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Move right' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Jump' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Duck' })).toBeVisible();
   await expect(
@@ -66,7 +73,7 @@ test('supports swipe controls without console errors or portrait overflow', asyn
     ).toBeInViewport();
     await expect(
       page.getByRole('button', { name: 'Switch gravity' }),
-    ).toBeInViewport();
+    ).toBeHidden();
     const overflow = await page.evaluate(
       () => document.documentElement.scrollWidth > window.innerWidth,
     );

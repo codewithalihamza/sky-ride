@@ -2,7 +2,14 @@ export type Side = 1 | -1;
 export type RunStatus = 'menu' | 'running' | 'paused' | 'over';
 export type ItemKind = 'coin' | 'hazard';
 export type PowerUpKind = 'magnet' | 'shield' | 'speed' | 'double-score';
-export type ObstacleKind = 'energy-barrier' | 'rotating-gate' | 'floating-rock' | 'low-barrier' | 'high-barrier' | 'gravity-obstacle';
+export type ObstacleKind =
+  | 'energy-barrier'
+  | 'rotating-gate'
+  | 'floating-rock'
+  | 'low-barrier'
+  | 'high-barrier'
+  | 'gravity-obstacle'
+  | 'bridge-gap';
 export interface TrackItem {
   kind: ItemKind | 'crystal' | 'powerup';
   lane: number;
@@ -14,7 +21,13 @@ export interface TrackItem {
   value?: number;
 }
 export type PowerUpTimers = Record<PowerUpKind, number>;
-export interface GravityZone { start: number; end: number; upperLanes: number[]; safe: boolean; route: 'upper' | 'lower'; }
+export interface GravityZone {
+  start: number;
+  end: number;
+  upperLanes: number[];
+  safe: boolean;
+  route: 'upper' | 'lower';
+}
 export interface Progress {
   best: number;
   coins: number;

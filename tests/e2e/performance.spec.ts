@@ -45,7 +45,7 @@ test('quality presets, context recovery and a 45 second mobile render session', 
   const startText = (await overlay.textContent()) ?? '';
   const startGeometries = Number(startText.match(/(\d+) geometries/)?.[1]);
   for (let cycle = 0; cycle < 5; cycle++)
-    for (const environment of [1, 2, 3, 0])
+    for (const environment of [1, 2, 3, 4, 0])
       await page.locator(`[data-choice="${environment}"]`).click();
   await page.waitForTimeout(900);
   const endText = (await overlay.textContent()) ?? '';

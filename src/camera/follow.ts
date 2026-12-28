@@ -11,6 +11,7 @@ export function updateCamera(
   speed = START_SPEED,
   elapsed = 0,
   impact = 0,
+  side = 1,
 ): void {
   const ratio = THREE.MathUtils.clamp(
     (speed - START_SPEED) / (MAX_SPEED - START_SPEED),
@@ -27,14 +28,14 @@ export function updateCamera(
   }
   camera.position.x = smooth(
     camera.position.x,
-    riderX * 0.16 + Math.sin(shakeSeed * 31) * shake,
+    riderX * 0.55 + Math.sin(shakeSeed * 31) * shake,
     4,
     dt,
   );
   camera.position.y = smooth(
     camera.position.y,
     riderY +
-      4.1 +
+      side * 4.8 +
       Math.sin(elapsed * 4.4) * 0.08 +
       Math.sin(shakeSeed * 27) * shake,
     4,
@@ -42,9 +43,13 @@ export function updateCamera(
   );
   camera.position.z = smooth(
     camera.position.z,
-    11.8 - smoothedSpeedRatio * 0.9,
+    13.8 - smoothedSpeedRatio * 0.6,
     3,
     dt,
   );
-  camera.lookAt(riderX * 0.2, riderY + 0.25, -19 - smoothedSpeedRatio * 2.5);
+  camera.lookAt(
+    riderX * 0.6,
+    riderY + side * 0.9,
+    -22 - smoothedSpeedRatio * 2.5,
+  );
 }

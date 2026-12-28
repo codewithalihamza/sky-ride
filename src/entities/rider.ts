@@ -1,3 +1,4 @@
+import { mergeStaticMeshes } from '../rendering/batch';
 import * as THREE from 'three';
 import { BOARD_COLORS } from '../config/game';
 import { glow, mat, mesh } from '../rendering/materials';
@@ -6,6 +7,11 @@ export interface RiderRig {
   group: THREE.Group;
   board: THREE.Mesh;
   boardRoot: THREE.Group;
+  torso: THREE.Group;
+  head: THREE.Group;
+  jacket: THREE.MeshPhysicalMaterial;
+  hairMaterial: THREE.MeshPhysicalMaterial;
+  skin: THREE.MeshStandardMaterial;
   leftArm: THREE.Group;
   rightArm: THREE.Group;
   leftLeg: THREE.Group;
@@ -101,6 +107,7 @@ function boardGeometry(): THREE.BufferGeometry {
     curveSegments: 5,
   });
   geometry.translate(0, 0, -0.07);
+  geometry.rotateX(-Math.PI / 2);
   return geometry;
 }
 
@@ -112,7 +119,7 @@ function makeSweptHair(parent: THREE.Group, blue: THREE.Material): THREE.Group {
     hair,
     blue,
     new THREE.Vector3(0, 0, 0),
-    new THREE.Vector3(0.4, 0.39, 0.35),
+    new THREE.Vector3(0.36, 0.26, 0.32),
   );
   const locks = [
     { p: [-0.22, 0.08, -0.05], s: [0.22, 0.2, 0.36], r: [-0.35, 0, -0.25] },
@@ -121,16 +128,28 @@ function makeSweptHair(parent: THREE.Group, blue: THREE.Material): THREE.Group {
     { p: [-0.28, -0.11, -0.14], s: [0.16, 0.15, 0.4], r: [0.05, 0, -0.45] },
   ];
   for (const lock of locks) {
-    const tuft = mesh(
-      new THREE.ConeGeometry(0.22, 0.86, 7),
-      blue,
-      hair,
-      lock.p[0],
-      lock.p[1],
-      lock.p[2],
-    );
+    const path = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(0, 0, 0.08),
+      new THREE.Vector3(0, 0.21, -0.13),
+      new THREE.Vector3(0.03, 0.13, -0.43),
+      new THREE.Vector3(0.08, 0.05, -0.58),
+    ]);
+    const geometry = new THREE.TubeGeometry(path, 10, 0.17, 8, false);
+    const positions = geometry.attributes.position;
+    for (let i = 0; i < positions.count; i++) {
+      const ring = Math.floor(i / 9);
+      const center = path.getPointAt(ring / 10);
+      const taper = Math.max(0.015, 1 - Math.pow(ring / 10, 1.4));
+      positions.setXYZ(
+        i,
+        center.x + (positions.getX(i) - center.x) * taper,
+        center.y + (positions.getY(i) - center.y) * taper,
+        center.z + (positions.getZ(i) - center.z) * taper,
+      );
+    }
+    geometry.computeVertexNormals();
+    const tuft = mesh(geometry, blue, hair, lock.p[0], lock.p[1], lock.p[2]);
     tuft.rotation.set(lock.r[0], lock.r[1], lock.r[2]);
-    tuft.scale.set(lock.s[0] / 0.22, lock.s[1] / 0.22, lock.s[2] / 0.43);
   }
   return hair;
 }
@@ -238,8 +257,14 @@ export function createRider(boardIndex: number): RiderRig {
     (trail.material as THREE.MeshBasicMaterial).opacity = 0.68;
     return trail;
   });
+  ellipsoid(
+    group,
+    dark,
+    new THREE.Vector3(0, 1.13, 0),
+    new THREE.Vector3(0.34, 0.25, 0.23),
+  );
   const feet = new THREE.Group();
-  feet.position.y = 0.37;
+  feet.position.y = 0.17;
   group.add(feet);
   const leftLeg = limb(feet, dark, -0.22, 0.94, 0.64, 0.15, -0.12);
   const rightLeg = limb(feet, dark, 0.22, 0.94, 0.64, 0.15, 0.12);
@@ -280,7 +305,7 @@ export function createRider(boardIndex: number): RiderRig {
     torso,
     jacket,
     new THREE.Vector3(0, 0, 0),
-    new THREE.Vector3(0.4, 0.56, 0.27),
+    new THREE.Vector3(0.42, 0.59, 0.29),
   );
   ellipsoid(
     torso,
@@ -318,8 +343,24 @@ export function createRider(boardIndex: number): RiderRig {
       0.26,
     );
 
-  const leftArm = limb(torso, jacket, -0.45, 0.31, 0.75, 0.14, -0.55);
-  const rightArm = limb(torso, jacket, 0.45, 0.31, 0.75, 0.14, 0.55);
+  const backplate = ellipsoid(
+    torso,
+    dark,
+    new THREE.Vector3(0, 0.04, -0.26),
+    new THREE.Vector3(0.31, 0.42, 0.095),
+  );
+  backplate.rotation.x = -0.1;
+  const flightStripe = mesh(
+    new THREE.BoxGeometry(0.34, 0.06, 0.06),
+    glow(0x80fff2),
+    torso,
+    0,
+    0.1,
+    -0.35,
+  );
+  flightStripe.rotation.z = -0.15;
+  const leftArm = limb(torso, jacket, -0.39, 0.28, 0.75, 0.145, -0.36);
+  const rightArm = limb(torso, jacket, 0.39, 0.28, 0.75, 0.145, 0.36);
   for (const [side, arm] of [
     [-1, leftArm],
     [1, rightArm],
@@ -361,55 +402,81 @@ export function createRider(boardIndex: number): RiderRig {
     new THREE.Vector3(0, 0, 0),
     new THREE.Vector3(0.34, 0.39, 0.3),
   );
+  const goggleFrame = ellipsoid(
+    head,
+    gold,
+    new THREE.Vector3(0, 0.065, 0.238),
+    new THREE.Vector3(0.327, 0.146, 0.115),
+  );
+  goggleFrame.rotation.x = -0.09;
+  ellipsoid(
+    head,
+    visor,
+    new THREE.Vector3(0, 0.073, 0.263),
+    new THREE.Vector3(0.304, 0.12, 0.105),
+  );
+  const visorHighlight = ellipsoid(
+    head,
+    glow(0x8fffe8),
+    new THREE.Vector3(-0.088, 0.113, 0.357),
+    new THREE.Vector3(0.125, 0.013, 0.008),
+  );
+  visorHighlight.rotation.z = 0.11;
   ellipsoid(
     head,
     skin,
-    new THREE.Vector3(0, -0.15, 0.17),
-    new THREE.Vector3(0.24, 0.14, 0.2),
+    new THREE.Vector3(0, -0.113, 0.277),
+    new THREE.Vector3(0.058, 0.042, 0.048),
   );
-  for (const side of [-1, 1]) {
-    const eye = ellipsoid(
+  const smile = mesh(
+    new THREE.TorusGeometry(0.062, 0.009, 5, 10, Math.PI * 0.7),
+    dark,
+    head,
+    0.012,
+    -0.168,
+    0.277,
+  );
+  smile.rotation.z = Math.PI * 1.17;
+  const hair = makeSweptHair(head, blue);
+  for (const x of [-0.322, 0.322]) {
+    ellipsoid(
       head,
-      new THREE.MeshPhysicalMaterial({ color: 0xf9f5e9, roughness: 0.2 }),
-      new THREE.Vector3(side * 0.14, 0.06, 0.254),
-      new THREE.Vector3(0.115, 0.145, 0.07),
+      dark,
+      new THREE.Vector3(x, -0.025, 0.006),
+      new THREE.Vector3(0.077, 0.144, 0.125),
     );
     ellipsoid(
       head,
-      visor,
-      new THREE.Vector3(side * 0.12, 0.055, 0.318),
-      new THREE.Vector3(0.056, 0.087, 0.035),
+      gold,
+      new THREE.Vector3(x * 1.17, -0.025, 0.006),
+      new THREE.Vector3(0.033, 0.081, 0.085),
     );
-    eye.rotation.z = side * -0.12;
   }
-  const brow = mesh(
-    new THREE.TorusGeometry(0.11, 0.035, 6, 10, Math.PI * 0.68),
-    dark,
-    head,
-    0,
-    -0.09,
-    0.343,
-  );
-  brow.scale.set(1.4, 0.6, 1);
-  mesh(new THREE.SphereGeometry(0.035, 8, 6), dark, head, 0, -0.01, 0.327);
-  const hair = makeSweptHair(head, blue);
-  ellipsoid(
-    head,
-    skin,
-    new THREE.Vector3(-0.34, -0.07, -0.005),
-    new THREE.Vector3(0.12, 0.18, 0.13),
-  );
-  ellipsoid(
-    head,
-    skin,
-    new THREE.Vector3(0.34, -0.07, -0.005),
-    new THREE.Vector3(0.12, 0.18, 0.13),
-  );
 
+  // Preserve animated pivots and the board material used by the garage.
+  board.userData.noMerge = true;
+  core.userData.noMerge = true;
+  for (const trail of trails) trail.userData.noMerge = true;
+  for (const pivot of [
+    leftArm,
+    rightArm,
+    leftLeg,
+    rightLeg,
+    hair,
+    head,
+    torso,
+    boardRoot,
+  ])
+    mergeStaticMeshes(pivot);
   return {
     group,
     board,
     boardRoot,
+    torso,
+    head,
+    jacket,
+    hairMaterial: blue,
+    skin,
     leftArm,
     rightArm,
     leftLeg,

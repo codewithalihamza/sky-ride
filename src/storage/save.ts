@@ -1,7 +1,14 @@
+import {
+  DEFAULT_CONTROLS,
+  type ControlSettings,
+  normalizeControls,
+} from '../config/controls';
+import { LEVELS } from '../gameplay/levels';
+import { ENVIRONMENTS } from '../environments/config';
 import { Capacitor } from '@capacitor/core';
 import { Preferences } from '@capacitor/preferences';
 import type { GraphicsQuality } from '../config/graphics';
-export interface Settings {
+export interface Settings extends ControlSettings {
   music: boolean;
   sound: boolean;
   haptics: boolean;
@@ -20,6 +27,8 @@ export interface DailyChallenge {
 }
 export interface SaveData {
   schemaVersion: 2;
+  completedLevels: number;
+  dailyGiftDate: string;
   coins: number;
   crystals: number;
   bestScore: number;
@@ -50,6 +59,8 @@ const KEY = `${PREFIX}sky-ride-save-v2`,
   LEGACY_PROGRESS = `${PREFIX}sky-ride-progress-v1`;
 const initial = (): SaveData => ({
   schemaVersion: 2,
+  completedLevels: 0,
+  dailyGiftDate: '',
   coins: 0,
   crystals: 0,
   bestScore: 0,
@@ -71,6 +82,7 @@ const initial = (): SaveData => ({
     haptics: true,
     reducedMotion: false,
     graphicsQuality: 'auto',
+    ...DEFAULT_CONTROLS,
   },
   dailyDate: localDate(),
   claimedRewards: [],
@@ -159,6 +171,11 @@ function migrate(raw: unknown): SaveData {
         : {};
     return {
       ...base,
+      completedLevels: Math.min(
+        LEVELS.length,
+        Math.floor(num(d.completedLevels)),
+      ),
+      dailyGiftDate: typeof d.dailyGiftDate === 'string' ? d.dailyGiftDate : '',
       coins: num(d.coins),
       crystals: num(d.crystals),
       bestScore: num(d.bestScore),
@@ -176,7 +193,10 @@ function migrate(raw: unknown): SaveData {
         .filter((id, index, array) => array.indexOf(id) === index),
       selectedCharacter: num(d.selectedCharacter),
       selectedHoverboard: num(d.selectedHoverboard),
-      selectedEnvironment: Math.min(3, num(d.selectedEnvironment)),
+      selectedEnvironment: Math.min(
+        ENVIRONMENTS.length - 1,
+        Math.floor(num(d.selectedEnvironment)),
+      ),
       achievements: Object.fromEntries(
         Object.entries(ach)
           .filter(([, v]) => v && typeof v === 'object')
@@ -208,6 +228,7 @@ function migrate(raw: unknown): SaveData {
         : [],
       tutorialCompleted: d.tutorialCompleted === true,
       settings: {
+        ...normalizeControls(settings),
         music: settings.music !== false,
         sound: settings.sound !== false,
         haptics: settings.haptics !== false,
@@ -244,7 +265,10 @@ function migrate(raw: unknown): SaveData {
   base.longestDistance = num(profile.longestDistance);
   base.gamesPlayed = num(profile.runs);
   base.selectedCharacter = num(profile.character);
-  base.selectedEnvironment = Math.min(3, num(profile.environment));
+  base.selectedEnvironment = Math.min(
+    ENVIRONMENTS.length - 1,
+    Math.floor(num(profile.environment)),
+  );
   base.selectedHoverboard = num(progress.board);
   base.unlockedHoverboards = ids(progress.unlocked, 16).concat(0);
   base.unlockedCharacters = ids(profile.unlockedCharacters, 16).concat(0);
@@ -385,6 +409,13 @@ export function applyRun(
     if (old.progress >= target) old.unlocked = true;
     save.achievements[id] = old;
   }
+}
+export function claimDailyGift(save: SaveData, date = localDate()): boolean {
+  if (save.dailyGiftDate >= date) return false;
+  save.dailyGiftDate = date;
+  save.coins += 15;
+  save.crystals++;
+  return true;
 }
 export function claimDaily(save: SaveData, id: string): boolean {
   const c = save.dailyChallenges.find((x) => x.id === id);

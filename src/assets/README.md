@@ -8,3 +8,7 @@ The interface bundles the Oxanium variable font in `fonts/Oxanium.ttf`, from the
 - `sky-ride-fx.wav`: original 10-second separated effects cue generated for Sky Ride. Cue offsets and durations are defined as Howler sprites in `src/services/feedback.ts`.
 - Both audio files are bundled and loaded locally. They have no external runtime URL or third-party sample dependency.
 - `fonts/Oxanium.ttf` and `fonts/OFL.txt`: Oxanium font with its included SIL Open Font License.
+
+## App logo
+
+`sky-ride-logo.png` is the original 1254 x 1254 PNG supplied by the user on 2026-12-28 (source file: `Sky Ride Hoverboard Adventure.png`). The artwork is copied unchanged. It brands the web splash, main-menu badge and favicon, and is mirrored byte-for-byte to Android `drawable-nodpi/sky_ride_logo.png`. Android adaptive-icon padding is defined in XML so the title and character remain visible across launcher masks. No generated replacement or raster modification is used.

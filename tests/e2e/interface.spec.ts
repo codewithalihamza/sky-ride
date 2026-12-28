@@ -7,6 +7,8 @@ test('all menu screens, previews, settings persistence and tutorial', async ({
   page.on('pageerror', (e) => errors.push(e.message));
   await page.addInitScript(() => {
     new MutationObserver(() => {
+      if (document.querySelector('#splash img[alt="Sky Ride"]'))
+        document.documentElement.dataset.logoSeen = 'true';
       if (document.querySelector('#splash'))
         document.documentElement.dataset.splashSeen = 'true';
     }).observe(document, { childList: true, subtree: true });
@@ -16,8 +18,18 @@ test('all menu screens, previews, settings persistence and tutorial', async ({
     'data-splash-seen',
     'true',
   );
+  await expect(page.locator('html')).toHaveAttribute('data-logo-seen', 'true');
   await expect(page.locator('#splash')).toHaveCount(0);
+  await expect(page.locator('.menu-app-logo')).toBeVisible();
+  await expect
+    .poll(() =>
+      page
+        .locator('.menu-app-logo')
+        .evaluate((image) => (image as HTMLImageElement).naturalWidth),
+    )
+    .toBe(1254);
   await page.screenshot({ path: 'docs/screenshots/interface-home.png' });
+  await page.screenshot({ path: 'docs/screenshots/logo-home.png' });
   for (const [button, heading] of [
     ['Garage', 'HOVERBOARD GARAGE'],
     ['Riders', 'CHOOSE YOUR RIDER'],
@@ -127,7 +139,7 @@ test('compact portrait keeps navigation reachable', async ({ page }) => {
   ).toBeInViewport();
   await expect(
     page.getByRole('button', { name: 'Switch gravity' }),
-  ).toBeInViewport();
+  ).toBeHidden();
 });
 
 test('garage unlocks persist and previewing does not spend coins', async ({

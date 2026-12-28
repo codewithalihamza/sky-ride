@@ -1,3 +1,4 @@
+import { collidesWithObstacle } from '../gameplay/rules';
 import * as THREE from 'three';
 import { createSky, type SkyEnvironment } from '../environments/sky';
 import { createRider } from '../entities/rider';
@@ -41,6 +42,7 @@ export class World {
   private graphicsQuality: GraphicsQuality = 'auto';
   private segmentLimit = 14;
   private devicePixelRatio = 1;
+  targetFrameMs = 1000 / 60;
   private adaptiveFrameTime = 0;
   private adaptiveWindow = 0;
   private adaptiveSampleCount = 0;
@@ -94,7 +96,7 @@ export class World {
     this.graphicsQuality = quality;
     this.segmentLimit = GRAPHICS_PRESETS[quality].activeSegments;
     this.renderer = new THREE.WebGLRenderer({
-      antialias: false,
+      antialias: true,
       powerPreference: 'high-performance',
       alpha: false,
     });
@@ -178,7 +180,7 @@ export class World {
       const segment = this.segments.pop();
       if (segment) this.removeSegment(segment);
     }
-    while (this.segments.length < this.segmentLimit) this.addSegment();
+    while (this.segments.length < this.segmentLimit) this.addSegment(0);
     this.camera.position.set(0, 4, 10);
     this.resize();
     window.addEventListener('resize', this.resize);
@@ -292,9 +294,9 @@ export class World {
     const current = this.renderer.getPixelRatio();
     const max = Math.min(this.devicePixelRatio, 1.75);
     const next =
-      this.adaptiveFrameTime > 0.021
+      this.adaptiveFrameTime > (this.targetFrameMs / 1000) * 1.25
         ? Math.max(0.8, current - 0.12)
-        : this.adaptiveFrameTime < 0.0165
+        : this.adaptiveFrameTime < (this.targetFrameMs / 1000) * 1.02
           ? Math.min(max, current + 0.06)
           : current;
     if (Math.abs(next - current) < 0.01) return;
@@ -314,10 +316,7 @@ export class World {
       reduced || window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     this.effectsEnabled = !this.reducedMotion;
     if (quality !== this.graphicsQuality) this.applyQuality(quality);
-    const selectedEnvironment = Math.max(
-      0,
-      Math.min(3, Math.floor(environment)),
-    );
+    const selectedEnvironment = Math.max(0, environmentConfig(environment).id);
     if (selectedEnvironment !== this.environment) {
       this.sky.dispose();
       this.environment = selectedEnvironment;
@@ -327,16 +326,21 @@ export class World {
       this.configureShadows(this.graphicsQuality);
       this.reset();
     } else this.sky.setMotion(this.effectsEnabled);
-    this.rider.traverse((object) => {
-      if (
-        object instanceof THREE.Mesh &&
-        object.material instanceof THREE.MeshPhysicalMaterial &&
-        object.material.clearcoat === 0.7
-      )
-        object.material.color.setHex(
-          [0x151d2e, 0xc75116, 0x632ab1][character] ?? 0x151d2e,
-        );
-    });
+    this.setCharacter(character);
+  }
+  setCharacter(character: number): void {
+    const aster = character === 3 || character === 4;
+    this.rig.jacket.color.setHex(
+      [0x151d2e, 0xc75116, 0x632ab1, 0x164c4d, 0xb03569][character] ?? 0x151d2e,
+    );
+    this.rig.hairMaterial.color.setHex(aster ? 0x272147 : 0x0967c2);
+    this.rig.skin.color.setHex(aster ? 0x9b584f : 0xd99770);
+    this.rig.hair.scale.set(
+      aster ? 0.86 : 1,
+      aster ? 1.14 : 1,
+      aster ? 0.78 : 1,
+    );
+    this.rig.head.scale.set(aster ? 0.94 : 1, aster ? 1.04 : 1, 1);
   }
   showRider(): void {
     for (const child of this.rider.children) child.visible = true;
@@ -421,29 +425,51 @@ export class World {
     } else this.gravityResult.zone = undefined;
     return this.gravityResult;
   }
-  reset(): void {
+  reset(
+    seed = 0x5a17c0de,
+    distance = 0,
+    difficulty = 0,
+    finishDistance?: number,
+  ): void {
     for (const segment of this.segments) this.removeSegment(segment);
     this.segments.length = 0;
-    this.generator = new TrackGenerator(0x5a17c0de);
-    this.nextIndex = 0;
+    this.generator = new TrackGenerator(seed);
+    this.levelDifficulty = difficulty;
+    this.finishDistance = finishDistance;
+    this.segmentLimit = GRAPHICS_PRESETS[this.graphicsQuality].activeSegments;
+    this.nextIndex = Math.max(0, Math.floor(distance / SEGMENT_LENGTH) - 2);
+    for (let i = 0; i < this.nextIndex; i++) {
+      this.generator.setProgression(this.levelDifficulty + i / 700);
+      this.generator.generate();
+    }
     this.elapsed = 0;
     this.rider.scale.setScalar(1);
-    this.rider.position.set(0, trackHeightAt(0) - 0.05, 0);
-    this.rider.rotation.set(0, 0, 0);
-    for (let i = 0; i < this.segmentLimit; i++) this.addSegment();
+    this.gravityRoll = 0;
+    this.rider.position.set(
+      trackCenterAt(distance),
+      trackHeightAt(distance) - 0.05,
+      0,
+    );
+    this.rider.rotation.set(0, Math.PI, 0);
+    for (let i = 0; i < this.segmentLimit; i++) this.addSegment(distance);
   }
-  private addSegment(): void {
-    const previous = this.segments.at(-1);
-    this.generator.setProgression(this.nextIndex / 700);
+  private levelDifficulty = 0;
+  private finishDistance?: number;
+  private addSegment(distance: number): void {
+    this.generator.setProgression(this.levelDifficulty + this.nextIndex / 700);
     const plan = this.generator.generate();
     this.nextIndex++;
     const segment = createTrackSegment(
       plan,
       this.segmentPool.acquire(() => new THREE.Group()),
       environmentConfig(this.environment).track,
+      this.finishDistance === plan.index * SEGMENT_LENGTH
+        ? 'finish'
+        : this.finishDistance === plan.index * SEGMENT_LENGTH * 2
+          ? 'checkpoint'
+          : undefined,
     );
-    if (previous)
-      segment.group.position.z = previous.group.position.z - SEGMENT_LENGTH;
+    segment.group.position.z = distance - plan.index * SEGMENT_LENGTH;
     this.segments.push(segment);
     this.scene.add(segment.group);
   }
@@ -451,6 +477,7 @@ export class World {
     this.scene.remove(segment.group);
     segment.group.position.set(0, 0, 0);
     segment.group.traverse((object) => {
+      if (object instanceof THREE.InstancedMesh) object.dispose();
       if (object instanceof THREE.Mesh) {
         if (!object.geometry.userData.sharedTrackGeometry)
           object.geometry.dispose();
@@ -474,13 +501,13 @@ export class World {
     action: RiderAnimation,
     motion: MotionState,
     powerups: PowerUpTimers,
-    onItem: (item: TrackItem, nearMiss: boolean) => void,
+    onItem: (item: TrackItem, nearMiss: boolean, collision?: boolean) => void,
   ): void {
     this.elapsed += dt;
     this.shieldActive = powerups.shield > 0;
     this.bursts(0, 0, 0, 0, dt);
     for (const segment of this.segments) {
-      segment.group.position.z += speed * dt;
+      segment.group.position.z = distance - segment.index * SEGMENT_LENGTH;
       if (segment.group.position.z < -30 || segment.group.position.z > 7.5)
         continue;
       for (const object of segment.movingMeshes)
@@ -491,17 +518,20 @@ export class World {
         if (item.data.hit) continue;
         const z = segment.group.position.z + item.data.z;
         if (z < -24 || z > 1.5) continue;
-        item.mesh.rotation.y += dt * (item.data.kind === 'hazard' ? 1.7 : 2.3);
+        const animated =
+          item.data.kind !== 'hazard' ||
+          item.data.obstacle === 'rotating-gate' ||
+          item.data.obstacle === 'floating-rock';
+        if (item.data.kind !== 'hazard') item.mesh.rotation.y += dt * 2.3;
         if (item.data.obstacle === 'rotating-gate')
           item.mesh.rotation.z += dt * 1.8;
         if (item.data.obstacle === 'floating-rock')
           item.mesh.rotation.x += dt * 0.45;
-        if (item.mesh.userData.sway)
-          item.mesh.position.x =
-            Math.sin(this.elapsed * 2.1 + item.data.z) * 0.18;
-        item.mesh.updateMatrix();
-        item.batch.setMatrixAt(item.instanceIndex, item.mesh.matrix);
-        this.dirtyItemBatches.add(item.batch);
+        if (animated) {
+          item.mesh.updateMatrix();
+          item.batch.setMatrixAt(item.instanceIndex, item.mesh.matrix);
+          this.dirtyItemBatches.add(item.batch);
+        }
         const sameSide = item.data.side === side;
         const magnetized =
           powerups.magnet > 0 &&
@@ -511,7 +541,9 @@ export class World {
         if (
           sameSide &&
           item.data.kind !== 'hazard' &&
-          (magnetized || (Math.abs(z) < 0.8 && item.data.lane === lane))
+          (magnetized ||
+            (Math.abs(z) < 0.8 &&
+              Math.abs(item.data.lane - motion.lanePosition) < 0.45))
         ) {
           item.data.hit = true;
           item.mesh.visible = false;
@@ -532,25 +564,25 @@ export class World {
             -1,
           );
           onItem(item.data, false);
-        } else if (
-          item.data.kind === 'hazard' &&
-          sameSide &&
-          Math.abs(z) < 0.8
-        ) {
-          item.data.hit = true;
-          item.mesh.visible = false;
-          item.batch.setMatrixAt(item.instanceIndex, this.hiddenInstanceMatrix);
-          this.dirtyItemBatches.add(item.batch);
-          this.bursts(
-            item.mesh.position.x,
-            item.mesh.position.y,
-            segment.group.position.z + item.data.z,
-            3,
-            -1,
+        } else if (item.data.kind === 'hazard' && sameSide) {
+          const gap = item.data.obstacle === 'bridge-gap';
+          const collision = collidesWithObstacle(
+            z,
+            item.data.lane,
+            motion.lanePosition,
+            motion.duckRemaining > 0,
+            motion.verticalPosition > (gap ? 0.18 : 0.48),
+            gap ? 1.4 : 0.55,
+            item.data.obstacle,
           );
+          if (!collision && z < (gap ? 1.4 : 0.55)) continue;
+          item.data.hit = true;
+          if (collision)
+            this.bursts(item.mesh.position.x, item.mesh.position.y, z, 3, -1);
           onItem(
             item.data,
-            item.data.lane !== lane && Math.abs(item.data.lane - lane) === 1,
+            !collision && Math.abs(item.data.lane - motion.lanePosition) < 1.12,
+            collision,
           );
         }
       }
@@ -561,7 +593,7 @@ export class World {
     while (this.segments[0]?.group.position.z > SEGMENT_LENGTH * 3) {
       const old = this.segments.shift()!;
       this.removeSegment(old);
-      this.addSegment();
+      this.addSegment(distance);
     }
     const jump = motion.verticalPosition;
     const duck = motion.duckRemaining > 0;
@@ -569,10 +601,10 @@ export class World {
       trackHeightAt(distance) + (side === 1 ? -0.05 : -1.58) + side * jump;
     animateRider(
       this.rig,
-      trackCenterAt(distance) + lane * LANE_SPACING,
+      trackCenterAt(distance) + motion.lanePosition * LANE_SPACING,
       targetY,
       side,
-      this.elapsed,
+      this.reducedMotion ? 0 : this.elapsed,
       dt,
       lane * LANE_SPACING + trackCenterAt(distance) - this.rider.position.x,
       duck ? 'ducking' : jump > 0.08 ? 'jumping' : action,
@@ -580,10 +612,14 @@ export class World {
     updateCamera(
       this.camera,
       this.rider.position.x,
-      this.rider.position.y,
+      trackHeightAt(distance) +
+        (side === 1 ? -0.05 : -1.58) +
+        side * jump * 0.22,
       dt,
-      speed,
-      this.elapsed,
+      this.reducedMotion ? 14 : speed,
+      this.reducedMotion ? 0 : this.elapsed,
+      0,
+      side,
     );
     const desiredRoll = side === 1 ? 0 : Math.PI;
     this.gravityRoll = this.reducedMotion

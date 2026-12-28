@@ -1,3 +1,4 @@
+import { createForest } from './forest';
 import * as THREE from 'three';
 import { createClouds } from './clouds';
 import { createIslands } from './islands';
@@ -32,7 +33,9 @@ function gradient(configId: number): THREE.Mesh {
       fog: false,
       vertexShader:
         'varying vec3 vPos;void main(){vPos=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);}',
-      fragmentShader: `uniform vec3 skyTint;uniform vec3 skyTop;uniform vec3 horizon;varying vec3 vPos;void main(){float h=normalize(vPos).y;vec3 low=mix(horizon,skyTop*.65,smoothstep(-.3,.15,h));vec3 c=mix(low,skyTop,smoothstep(.02,.58,h));float sun=pow(max(0.,dot(normalize(vPos),normalize(vec3(-.45,.34,-.8)))),30.);c+=vec3(1.,.68,.35)*sun*.45;gl_FragColor=vec4(c*skyTint,1.);}`,
+      fragmentShader: `uniform vec3 skyTint;uniform vec3 skyTop;uniform vec3 horizon;varying vec3 vPos;void main(){float h=normalize(vPos).y;vec3 low=mix(horizon,skyTop*.65,smoothstep(-.3,.15,h));vec3 c=mix(low,skyTop,smoothstep(.02,.58,h));float sun=pow(max(0.,dot(normalize(vPos),normalize(vec3(-.45,.34,-.8)))),30.);c+=vec3(1.,.68,.35)*sun*.45;gl_FragColor=vec4(c*skyTint,1.);
+#include <tonemapping_fragment>
+#include <colorspace_fragment>}`,
     }),
   );
   sky.frustumCulled = false;
@@ -398,6 +401,21 @@ export function createSky(scene: THREE.Scene, environment = 0): SkyEnvironment {
       updateHaze(time);
       updateTraffic(time);
     };
+  } else if (config.decorations === 'sky-forest') {
+    createForest(group);
+    createMountains(group);
+    const updateIslands = createIslands(group);
+    const updateMotes = ambientParticles(
+      group,
+      config.particles.color,
+      config.particles.count,
+    );
+    const updateTraffic = createTraffic(group);
+    update = (time, distance) => {
+      updateIslands(time, distance);
+      updateMotes(time);
+      updateTraffic(time);
+    };
   } else {
     const updateSnow = frozenHeights(group, config.particles.count);
     const updateTraffic = createTraffic(group);
@@ -442,6 +460,7 @@ export function createSky(scene: THREE.Scene, environment = 0): SkyEnvironment {
       const disposedMaterials = new Set<THREE.Material>();
       const disposedTextures = new Set<THREE.Texture>();
       group.traverse((object) => {
+        if (object instanceof THREE.InstancedMesh) object.dispose();
         if (object instanceof THREE.Mesh) {
           object.geometry.dispose();
           const materials = Array.isArray(object.material)

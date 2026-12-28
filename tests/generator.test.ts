@@ -118,3 +118,21 @@ describe('deterministic endless track generation', () => {
     }
   }, 20_000);
 });
+
+it('provides a hazard-free launch and a continuous center line at every difficulty', () => {
+  for (let seed = 0; seed < 20; seed++) {
+    const generator = new TrackGenerator(seed);
+    generator.setProgression(1);
+    let lastHazard = -3;
+    for (let index = 0; index < 150; index++) {
+      const plan = generator.generate();
+      const hazards = plan.items.filter((item) => item.kind === 'hazard');
+      expect(plan.safeLanes).toContain(0);
+      if (index < 5) expect(hazards).toHaveLength(0);
+      if (hazards.length) {
+        expect(index - lastHazard).toBeGreaterThanOrEqual(3);
+        lastHazard = index;
+      }
+    }
+  }
+});

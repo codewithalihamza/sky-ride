@@ -1,5 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { mergeStaticMeshes } from '../rendering/batch';
+export { mergeStaticMeshes } from '../rendering/batch';
 import { LANE_SPACING, SEGMENT_LENGTH, TRACK_WIDTH } from '../config/game';
 import { createSegmentPlan, type SegmentPlan } from './generator';
 import { segmentDistance, trackCenterAt, trackHeightAt } from './path';
@@ -8,6 +10,7 @@ import type { GravityZone, TrackItem } from '../types/game';
 import type { EnvironmentConfig } from '../environments/config';
 
 export interface Segment {
+  index: number;
   group: THREE.Group;
   items: {
     data: TrackItem;
@@ -116,64 +119,11 @@ function ribbon(
   surface.receiveShadow = true;
 }
 
-export function mergeStaticMeshes(group: THREE.Group): void {
-  type MeshBucket = { material: THREE.Material; meshes: THREE.Mesh[] };
-  const buckets = new Map<string, MeshBucket>();
-  for (const object of [...group.children]) {
-    if (
-      !(object instanceof THREE.Mesh) ||
-      object instanceof THREE.InstancedMesh ||
-      object.userData.noMerge === true ||
-      object.userData.baseY !== undefined ||
-      Array.isArray(object.material)
-    )
-      continue;
-    const signature = (
-      Object.entries(object.geometry.attributes) as [
-        string,
-        THREE.BufferAttribute | THREE.InterleavedBufferAttribute,
-      ][]
-    )
-      .map(
-        ([name, attribute]) =>
-          `${name}:${attribute.itemSize}:${attribute.normalized}`,
-      )
-      .sort()
-      .join('|');
-    const key = `${object.material.id}:${signature}:${object.geometry.index ? 'indexed' : 'flat'}`;
-    const bucket: MeshBucket = buckets.get(key) ?? {
-      material: object.material,
-      meshes: [],
-    };
-    bucket.meshes.push(object);
-    buckets.set(key, bucket);
-  }
-  for (const bucket of buckets.values()) {
-    if (bucket.meshes.length < 2) continue;
-    const geometries = bucket.meshes.map((object) => {
-      object.updateMatrix();
-      return object.geometry.clone().applyMatrix4(object.matrix);
-    });
-    const merged = mergeGeometries(geometries);
-    for (const geometry of geometries) geometry.dispose();
-    if (!merged) continue;
-    const first = bucket.meshes[0]!;
-    const result = new THREE.Mesh(merged, bucket.material);
-    result.castShadow = first.castShadow;
-    result.receiveShadow = first.receiveShadow;
-    for (const object of bucket.meshes) {
-      group.remove(object);
-      if (!object.geometry.userData.sharedTrackGeometry)
-        object.geometry.dispose();
-    }
-    group.add(result);
-  }
-}
-
 export function createTrackSegment(
   index: number | SegmentPlan,
   reusable?: THREE.Group,
   appearance?: EnvironmentConfig['track'],
+  marker?: 'checkpoint' | 'finish',
 ): Segment {
   const plan = typeof index === 'number' ? createSegmentPlan(index) : index;
   const segmentIndex = plan.index;
@@ -221,7 +171,7 @@ export function createTrackSegment(
   group.position.z = -segmentIndex * SEGMENT_LENGTH;
   const bounds = [-TRACK_WIDTH / 2, -1.13, 1.13, TRACK_WIDTH / 2];
   for (let lane = 0; lane < 3; lane++) {
-    if (plan.template === 'broken-bridge' && lane === 1) {
+    if (plan.template === 'broken-bridge' && lane === 2) {
       ribbon(
         segmentIndex,
         bounds[lane],
@@ -395,7 +345,54 @@ export function createTrackSegment(
   boltInstances.count = boltCount;
   boltInstances.instanceMatrix.needsUpdate = true;
   group.add(boltInstances);
-  if (plan.arch) {
+  if (marker) {
+    const center = trackCenterAt(segmentIndex * SEGMENT_LENGTH);
+    const height = trackHeightAt(segmentIndex * SEGMENT_LENGTH);
+    const trim = basic(marker === 'finish' ? 0xffd369 : 0x8affdd);
+    for (const offset of [-4.08, 4.08]) {
+      mesh(
+        new THREE.BoxGeometry(0.38, 4.3, 0.62),
+        metal,
+        group,
+        center + offset,
+        height + 2.1,
+        0,
+      );
+      mesh(
+        new THREE.BoxGeometry(0.15, 3.5, 0.06),
+        trim,
+        group,
+        center + offset,
+        height + 2.1,
+        0.34,
+      );
+    }
+    for (const offset of [-4.08, 4.08]) {
+      const sign = mesh(
+        new THREE.BoxGeometry(0.47, 0.47, 0.15),
+        trim,
+        group,
+        center + offset,
+        height + 4.28,
+        0.26,
+      );
+      sign.rotation.z = Math.PI / 4;
+    }
+    for (let stripe = 0; stripe < 12; stripe++) {
+      const left = -3.72 + stripe * 0.62;
+      const z = marker === 'finish' && stripe % 2 ? -0.22 : 0.08;
+      ribbon(
+        segmentIndex,
+        left,
+        left + 0.48,
+        0.076,
+        trim,
+        group,
+        z - 0.15,
+        z + 0.15,
+      );
+    }
+  } else if (plan.arch) {
     const h = trackHeightAt(segmentIndex * SEGMENT_LENGTH);
     for (const x of [-4.6, 4.6]) {
       mesh(
@@ -485,12 +482,16 @@ export function createTrackSegment(
       const obstacle = data.obstacle ?? 'energy-barrier';
       if (obstacle === 'rotating-gate') {
         key = 'rotating-gate';
-        geometry = sharedGeometry(
-          key,
-          () => new THREE.TorusGeometry(0.66, 0.14, 8, 18),
-        );
+        geometry = sharedGeometry(key, () => {
+          const rim = new THREE.TorusGeometry(0.66, 0.14, 8, 18);
+          const spoke = new THREE.BoxGeometry(1.35, 0.14, 0.19);
+          const merged = mergeGeometries([rim, spoke])!;
+          rim.dispose();
+          spoke.dispose();
+          return merged;
+        });
         material = purple;
-        item.rotation.y = Math.PI / 2;
+        item.position.y += 0.92;
       } else if (obstacle === 'floating-rock') {
         key = 'floating-rock';
         geometry = sharedGeometry(
@@ -498,23 +499,50 @@ export function createTrackSegment(
           () => new THREE.DodecahedronGeometry(0.72, 1),
         );
         material = standard(0x866f73, 0.9);
+        item.position.y += 0.65;
         item.scale.set(1, 0.9, 0.8);
       } else {
         const height =
           obstacle === 'high-barrier'
-            ? 1.4
+            ? 2.14
             : obstacle === 'low-barrier'
               ? 0.42
               : 0.82;
         const color = obstacle === 'gravity-obstacle' ? 0xc879ff : 0xff648d;
         key = `barrier:${height}:${color}`;
-        geometry = sharedGeometry(
-          key,
-          () => new THREE.BoxGeometry(1.45, 0.2, 0.35),
-        );
-        material = standard(color, 0.24, 0.4);
-        item.position.y += height;
-        if (obstacle === 'energy-barrier') item.userData.sway = 1;
+        if (obstacle === 'bridge-gap') {
+          key = 'gap-beacons';
+          geometry = sharedGeometry(key, () => {
+            const near = new THREE.BoxGeometry(1.65, 0.11, 0.23).translate(
+              0,
+              0.12,
+              1.5,
+            );
+            const far = near.clone().translate(0, 0, -3);
+            const merged = mergeGeometries([near, far])!;
+            near.dispose();
+            far.dispose();
+            return merged;
+          });
+          material = basic(0xffb847);
+        } else {
+          geometry = sharedGeometry(key, () => {
+            const parts = [
+              new THREE.BoxGeometry(1.68, 0.23, 0.32).translate(0, height, 0),
+              ...[-0.78, 0.78].map((x) =>
+                new THREE.BoxGeometry(0.15, height, 0.22).translate(
+                  x,
+                  height / 2,
+                  0,
+                ),
+              ),
+            ];
+            const merged = mergeGeometries(parts)!;
+            for (const part of parts) part.dispose();
+            return merged;
+          });
+          material = standard(color, 0.29, 0.35);
+        }
       }
     }
     const batchKey = `${key}:${material.id}`;
@@ -557,6 +585,7 @@ export function createTrackSegment(
     }));
   mergeStaticMeshes(group);
   return {
+    index: segmentIndex,
     group,
     items,
     movingMeshes,

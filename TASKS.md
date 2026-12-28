@@ -119,7 +119,7 @@ Browser-only performance evidence (Playwright Chromium on the development host, 
 ## QA review (2026-12-28)
 
 - [x] Expand deterministic track QA to 50,000 generated segments over 25 seeds, checking connected transforms, safe lanes, gravity-route hazards, item bounds, power-up count, and collectible spawn consistency.
-- [x] Add Playwright checks for four portrait sizes (320×568, 360×800, 390×844, 430×932), swipe input, horizontal overflow, external requests, and browser errors.
+- [x] Add Playwright checks for four portrait sizes (320Ã—568, 360Ã—800, 390Ã—844, 430Ã—932), swipe input, horizontal overflow, external requests, and browser errors.
 - [x] Fix missing local favicon discovered as repeated browser 404s.
 - [x] Run ESLint, TypeScript production typecheck/build, Vitest, and serial Playwright suite: lint passed; 29 Vitest tests passed; build passed; 12 Playwright tests passed.
 - [x] Re-run full serial Playwright suite after the favicon fix, including the previously outstanding progression/save test.
@@ -137,3 +137,48 @@ QA notes: browser performance test sampled 49 frames over its 45-second mobile v
 - [ ] Build signed release APK/AAB after upload-key credentials are provisioned securely.
 
 Native evidence: Google Play's current new-app target is API 36 (official policy, effective August 31, 2026). AndroidX Core 1.19.1 requires compile SDK 37, so the project compiles against API 37 and explicitly targets API 36. Final debug build succeeded at android/app/build/outputs/apk/debug/app-debug.apk and reports versionCode 1, versionName 1.0.0, minSdk 26, targetSdk 36. Emulator package permissions list only VIBRATE. The app rendered a WebGL canvas and menu; native Preferences get/set calls were observed, browser localStorage remained empty, touch-control DOM was present, pause/resume worked, and loaded resource origins were only https://localhost. No physical device or signing credentials were available. The emulator showed a System UI edge-swipe input ANR during first boot; Android last-ANR diagnostics named the System UI gesture monitor, not the Sky Ride process.
+
+## Graphics, controls and gameplay overhaul (2026-12-28)
+
+- [x] Capture and inspect the original reference and before/after menus, rider, board, world, gameplay, settings and results in `docs/screenshots/overhaul/`.
+- [x] Add mutually exclusive saved swipe/button modes, double-tap gravity, conditional control settings, reset, first-ride guidance and tutorial gestures.
+- [x] Fit adjustable thumb controls at four portrait widths and verify persistence and immediate switching while preserving progression.
+- [x] Fix deck orientation, floating boots, curved hair, rider facing, duck drift, detached jumping board and action/landing animation timing.
+- [x] Improve rear camera framing, jump stability, underside camera/orientation and screen-relative underside steering; retain reduced-motion support.
+- [x] Align lane rendering, pickups and obstacle collisions with simulated lane interpolation.
+- [x] Brighten Cloud Kingdom, correct sky shader output, enable antialiasing and batch static rider parts while preserving animation pivots.
+- [x] Add Auto / 30 / 60 frame caps, target-aware adaptive resolution and rendered-frame diagnostics.
+- [x] Pass ESLint, 35 Vitest tests, all 14 serial Playwright tests, TypeScript/Vite build, Capacitor sync and Android debug APK build after final changes.
+- [x] Inspect final swipe/button screenshots and confirm explicit 30 FPS pacing. Mean short-capture draw calls: 479.75 -> 419.00 (12.7% lower). Final 45-second browser session: 59.92 FPS average, 58 minimum, 17.2 ms maximum reported frame time. These are desktop-browser observations.
+- [x] Record comparison gallery, measurement caveats, logs, APK metadata and blockers in `docs/OVERHAUL_REPORT.md` and `docs/overhaul-performance.json`.
+- [ ] Generate and verify a skeletal GLB using the retained local Blender pipeline; Blender is unavailable on this host.
+- [ ] Complete physical Android performance, lifecycle, audio/haptics, back-button and touch/cutout QA. The API 37 emulator rendered an intermediate build but System UI ANRs blocked reliable native interaction verification.
+- [ ] Produce a signed release APK/AAB after signing credentials are provisioned. Updated debug APK: `android/app/build/outputs/apk/debug/app-debug.apk`.
+
+## Supplied app logo (2026-12-28)
+
+- [x] Match the supplied attachment to `Sky Ride Hoverboard Adventure.png` and retain the original PNG unchanged in `src/assets/sky-ride-logo.png`.
+- [x] Replace Android launcher artwork with the supplied logo, using proportional adaptive-icon padding and a shared native drawable for all densities.
+- [x] Add the logo to the native launch theme, in-game splash, compact main-menu badge and favicon while retaining the live 3D scene.
+- [x] Verify source/native copies match, capture and inspect `docs/screenshots/logo-home.png` and `docs/screenshots/logo-splash.png`, and extend boot-flow coverage to check that the logo loads.
+- [x] Pass lint, 35 Vitest tests, all 14 serial Playwright tests, TypeScript/Vite build, Capacitor sync and Android debug build.
+- [x] Confirm APK launcher resources, packaged logo assets and signature; increase Android version to 1.0.1 / code 2.
+- [x] Deliver `android/app/build/outputs/apk/debug/Sky-Ride-v1.0.1-debug.apk` and refresh artifact metadata in `docs/overhaul-performance.json`.
+
+## Endless and Level mode update
+
+- [x] Give the rider a clear launch and a continuous center route. Space hazards by at least three segments. Align track placement and obstacle checks with simulated distance, interpolated lane position and obstacle-specific clearance.
+- [x] Add five seeded levels across the five worlds, optional coin missions, a retry checkpoint in each level, completion and collision screens, and first-clear rewards. Persist level unlocks in existing v2 saves and preserve collected checkpoint currency without paying it twice.
+- [x] Add a once-per-day local gift and expand earned-currency purchases with Sky Forest and Aster rider styles. Keep swipe by default and button controls as a saved preference.
+- [x] Refine Zephyr's visor, flight suit and layered body pose. Add side-mounted checkpoint and finish markers, color-coded obstacles and Sky Forest cedar groves, motes, islands, cascades and traffic.
+- [x] Dispose retired instance buffers, skip redundant transforms for static track items and add a sustained-load 30 FPS fallback in Auto.
+- [x] Pass ESLint, all 36 Vitest tests, all 15 serial Playwright tests before the final marker art change, and a production-preview smoke after it. The smoke exercised Endless, the First Flight checkpoint and victory, Aster preview and local-only requests. Playwright also exercised a real Neon Circuit crash and retry.
+- [x] Build the production web bundle, sync Capacitor and assemble the Android debug APK.
+- [ ] Validate sustained frame pacing and native touch, haptics and lifecycle on physical Android hardware.
+- [ ] Export and validate a skinned local Blender GLB. Blender and a ready-to-use skeletal GLB were unavailable. Runtime animation uses articulated Three.js pivots.
+
+Baseline Chrome boot tests passed. Inspection found that the original endless seed placed a center-lane gap at 240 m and advanced track positions independently of rider distance. The new 45-second desktop Chrome performance session reported 60 FPS across 50 samples, a maximum reported frame time of 16.7 ms, and renderer geometry count of 337 before and after five world-switch cycles. Geometry varied by +34 during riding and reported JS heap fell by 32 MB. These are browser observations. Vite still reports its main-chunk size advisory.
+
+Gameplay captures: [Endless](docs/screenshots/ride-modes/endless.png), [checkpoint](docs/screenshots/ride-modes/level-checkpoint.png), [victory](docs/screenshots/ride-modes/level-complete.png), [Sky Forest](docs/screenshots/ride-modes/sky-forest.png), and [Aster](docs/screenshots/ride-modes/aster.png).
+
+Android debug artifact: [app-debug.apk](android/app/build/outputs/apk/debug/app-debug.apk).

@@ -1,3 +1,6 @@
+import { LEVELS, type RideCheckpoint } from '../gameplay/levels';
+import { claimDailyGift } from '../storage/save';
+import { resolveFrameRate } from '../config/controls';
 import { App } from '@capacitor/app';
 import { BOARD_COLORS, BOARD_COSTS } from '../config/game';
 import { World } from '../engine/world';
@@ -34,7 +37,6 @@ import {
   switchGravity,
   canSwitchGravity,
   FIXED_STEP,
-  collidesWithObstacle,
   advancePowerUpsInPlace,
   collectPowerUp,
   consumeShield,
@@ -62,12 +64,16 @@ export class Game {
   private progress!: Progress;
   private save!: SaveData;
   private status: RunStatus = 'menu';
+  private levelIndex: number | undefined;
+  private checkpoint: RideCheckpoint | undefined;
+  private retryOrigin?: RideCheckpoint;
   private lane = 0;
   private side: Side = 1;
   private distance = 0;
   private runCoins = 0;
   private lastTime = 0;
   private backgrounded = false;
+  private animationRemaining = 0;
   private animation: RiderAnimation = 'idle';
   private motion = createMotionState();
   private powerups: PowerUpTimers = createPowerUpTimers();
@@ -80,6 +86,9 @@ export class Game {
   private speedBoostActive = false;
   private frameHandle: number | null = null;
   private hudTime = 0;
+  private lastRendered = 0;
+  private slowFrameTime = 0;
+  private targetFps: 30 | 60 = 60;
   private performanceOverlay?: PerformanceOverlay;
   private readonly togglePerformanceOverlay = (event: KeyboardEvent): void => {
     if (event.code === 'F3' && import.meta.env.DEV) {
@@ -102,6 +111,7 @@ export class Game {
       unlocked: this.save.unlockedHoverboards,
     };
     this.screen.profile = Object.assign(this.screen.profile, {
+      ...this.save.settings,
       crystals: this.save.crystals,
       character: this.save.selectedCharacter,
       environment: this.save.selectedEnvironment,
@@ -151,12 +161,23 @@ export class Game {
       const p = this.screen.profile;
       configureFeedback(p.sound, p.haptics);
       configureMusic(p.music);
-      configureAmbient(environmentConfig(p.environment));
+      configureAmbient(
+        environmentConfig(
+          this.status === 'paused'
+            ? (this.level?.environment ?? p.environment)
+            : p.environment,
+        ),
+      );
       this.screen.saveData = this.save;
       this.screen.coinBalance = this.save.coins;
       this.screen.crystalBalance = this.save.crystals;
       this.save.settings = {
         ...this.save.settings,
+        controlMode: p.controlMode,
+        swipeSensitivity: p.swipeSensitivity,
+        buttonOpacity: p.buttonOpacity,
+        buttonSize: p.buttonSize,
+        frameRate: p.frameRate,
         music: p.music,
         sound: p.sound,
         haptics: p.haptics,
@@ -166,15 +187,26 @@ export class Game {
       this.save.selectedCharacter = p.character;
       this.save.selectedEnvironment = p.environment;
       this.persist();
+      this.screen.applyControls();
+      this.targetFps = resolveFrameRate(
+        p.frameRate,
+        navigator.hardwareConcurrency || 8,
+        (navigator as Navigator & { deviceMemory?: number }).deviceMemory ?? 8,
+      );
+      this.slowFrameTime = 0;
+      this.world.targetFrameMs = 1000 / this.targetFps;
       this.world.configure(
         p.character,
-        p.environment,
+        this.status === 'paused'
+          ? (this.level?.environment ?? p.environment)
+          : p.environment,
         p.reducedMotion,
         p.graphicsQuality,
       );
       this.screen.root.classList.toggle('reduce-motion', p.reducedMotion);
     };
     this.screen.onChange();
+    this.screen.onPreviewCharacter = (index) => this.world.setCharacter(index);
     this.screen.onPreviewBoard = (index) =>
       this.world.setBoard(BOARD_COLORS[index]);
     this.screen.onPreviewEnvironment = (index) =>
@@ -192,7 +224,9 @@ export class Game {
       if (page !== 'environments')
         this.world.configure(
           this.screen.profile.character,
-          this.screen.profile.environment,
+          this.status === 'paused'
+            ? (this.level?.environment ?? this.screen.profile.environment)
+            : this.screen.profile.environment,
           this.screen.profile.reducedMotion,
           this.screen.profile.graphicsQuality,
         );
@@ -200,17 +234,26 @@ export class Game {
     };
     this.screen.onClaim = (id) => {
       if (
-        id.startsWith('daily:')
-          ? claimDaily(this.save, id.slice(6))
-          : claimAchievement(this.save, id.replace(/^achievement:/, ''))
+        id === 'gift'
+          ? claimDailyGift(this.save)
+          : id.startsWith('daily:')
+            ? claimDaily(this.save, id.slice(6))
+            : claimAchievement(this.save, id.replace(/^achievement:/, ''))
       ) {
         this.syncSave();
         this.persist();
       }
     };
     this.screen.onHome = () => {
+      this.lastRendered = 0;
       this.status = 'menu';
       this.distance = 0;
+      this.world.configure(
+        this.screen.profile.character,
+        this.screen.profile.environment,
+        this.screen.profile.reducedMotion,
+        this.screen.profile.graphicsQuality,
+      );
       this.world.reset();
       this.screen.page = 'home';
       this.world.previewMode = 'rider';
@@ -221,12 +264,19 @@ export class Game {
     };
     this.screen.onEnd = () => this.end();
     this.screen.onStart = () => this.start();
+    this.screen.onLevel = (index) => {
+      if (index <= this.save.completedLevels && LEVELS[index])
+        this.start(index);
+    };
+    this.screen.onRetry = (resume) =>
+      this.start(this.levelIndex, resume ? this.checkpoint : undefined);
     this.screen.onTutorialComplete = () => {
       this.save.tutorialCompleted = true;
       this.persist();
     };
     this.screen.onNavigate = () => feedback('menu');
     this.screen.onResume = () => {
+      this.lastRendered = 0;
       if (this.status === 'over') this.status = 'menu';
       else this.status = 'running';
       resumeAudio();
@@ -273,7 +323,14 @@ export class Game {
       this.screen.refresh();
     };
     void App.addListener('backButton', () => this.screen.back());
-    bindInput(this.screen.worldElement, (action) => this.handle(action));
+    bindInput(
+      this.screen.worldElement,
+      (action) => this.handle(action),
+      () => ({
+        ...this.screen.profile,
+        enabled: this.status === 'running' || this.screen.page === 'tutorial',
+      }),
+    );
     document.addEventListener('visibilitychange', () => {
       this.backgrounded = document.hidden;
       if (document.hidden) {
@@ -328,16 +385,48 @@ export class Game {
       progress: this.progress,
     };
   }
-  private start(): void {
+  private get level() {
+    return this.levelIndex === undefined ? undefined : LEVELS[this.levelIndex];
+  }
+  private start(levelIndex?: number, checkpoint?: RideCheckpoint): void {
+    this.levelIndex = levelIndex;
+    this.checkpoint = checkpoint;
+    this.retryOrigin = checkpoint;
+    this.screen.levelIndex = levelIndex;
+    this.screen.checkpointDistance = checkpoint?.distance ?? 0;
+    this.screen.levelReward = undefined;
+    this.screen.crashed = false;
+    const environment =
+      this.level?.environment ?? this.screen.profile.environment;
+    this.world.configure(
+      this.screen.profile.character,
+      environment,
+      this.screen.profile.reducedMotion,
+      this.screen.profile.graphicsQuality,
+    );
+    configureAmbient(environmentConfig(environment));
+    this.lastRendered = 0;
     this.screen.root.classList.remove('cinematic-preview');
     this.world.previewMode = 'rider';
     this.world.setBoard(BOARD_COLORS[this.progress.board]);
     this.world.showRider();
     const fromTutorial = this.screen.page === 'tutorial';
     this.screen.page = 'home';
-    this.world.rider.rotation.y = 0;
-    this.world.reset();
+    this.world.reset(
+      levelIndex === undefined ? undefined : 0x5a17c0de + levelIndex,
+      checkpoint?.distance,
+      (levelIndex ?? 0) / 4,
+      this.level?.distance,
+    );
     this.status = 'running';
+    if (
+      !this.save.tutorialCompleted &&
+      this.screen.profile.controlMode === 'swipe'
+    ) {
+      this.screen.showGestureGuide();
+      this.save.tutorialCompleted = true;
+      this.persist();
+    }
     startAudio();
     if (fromTutorial) {
       this.save.tutorialCompleted = true;
@@ -346,12 +435,19 @@ export class Game {
     this.lane = 0;
     this.side = 1;
     this.animation = 'hoverboarding';
-    this.distance = 0;
-    this.runCoins = 0;
-    this.runCrystals = 0;
+    this.animationRemaining = 0;
+    this.distance = checkpoint?.distance ?? 0;
+    this.runCoins = checkpoint?.coins ?? 0;
+    this.runCrystals = checkpoint?.crystals ?? 0;
     this.motion = createMotionState();
+    this.motion.distance = this.distance;
+    this.motion.gravityBonus = checkpoint?.gravityBonus ?? 0;
     this.powerups = createPowerUpTimers();
-    this.bonusScore = 0;
+    this.bonusScore = checkpoint?.bonus ?? 0;
+    this.speedBoostActive = false;
+    this.hudTime = 0;
+    this.screen.setPowerups(this.powerups, 1);
+    this.screen.setGravityState(false, 0, 1);
     this.combo = 1;
     this.comboRemaining = 0;
     this.accumulator = 0;
@@ -360,6 +456,7 @@ export class Game {
   private pause(): void {
     if (this.status === 'running') {
       this.status = 'paused';
+      this.lastRendered = 0;
       pauseAudio();
       this.screen.update(this.snapshot());
     }
@@ -396,37 +493,55 @@ export class Game {
       this.animation = 'gravity-switch';
       this.world.gravityBurst();
       feedback('flip');
-      window.setTimeout(() => {
-        if (this.status === 'running') this.animation = 'hoverboarding';
-      }, 420);
+      this.animationRemaining = 0.42;
       return;
     }
     if (action === 'left' || action === 'right') {
-      this.motion.lane = nextLane(this.motion.lane, action === 'left' ? -1 : 1);
+      this.motion.lane = nextLane(
+        this.motion.lane,
+        (action === 'left' ? -1 : 1) * this.side,
+      );
       this.lane = this.motion.lane;
       this.animation = action === 'left' ? 'lean-left' : 'lean-right';
-      window.setTimeout(() => {
-        if (this.status === 'running') this.animation = 'hoverboarding';
-      }, 320);
+      this.animationRemaining = 0.32;
     } else if (action === 'jump') {
       if (requestJump(this.motion)) {
         this.animation = 'jumping';
+        this.animationRemaining = 0;
         feedback('jump');
       }
     } else if (action === 'duck') {
       requestDuck(this.motion);
       this.animation = 'ducking';
-      window.setTimeout(() => {
-        if (this.status === 'running') this.animation = 'hoverboarding';
-      }, 650);
+      this.animationRemaining = 0.65;
     }
     this.screen.update(this.snapshot());
   }
-  private end(): void {
+  private end(outcome: 'stopped' | 'crashed' | 'finished' = 'stopped'): void {
     if (this.status !== 'running' && this.status !== 'paused') return;
     this.status = 'over';
     this.screen.page = 'home';
-    this.animation = 'collision';
+    this.animation = outcome === 'finished' ? 'victory' : 'collision';
+    this.screen.crashed = outcome === 'crashed';
+    const banked = outcome === 'crashed' ? this.checkpoint : undefined;
+    if (banked) {
+      this.runCoins = banked.coins;
+      this.runCrystals = banked.crystals;
+      this.bonusScore = banked.bonus;
+      this.motion.gravityBonus = banked.gravityBonus;
+    }
+    if (outcome === 'finished' && this.level && this.levelIndex !== undefined) {
+      const firstClear = this.levelIndex === this.save.completedLevels;
+      const missionComplete = this.runCoins >= this.level.coins;
+      const coins = firstClear
+        ? this.level.reward
+        : Math.floor(this.level.reward / 4);
+      const crystals = Number(firstClear) + Number(missionComplete);
+      if (firstClear) this.save.completedLevels++;
+      this.save.coins += coins;
+      this.save.crystals += crystals;
+      this.screen.levelReward = { coins, crystals, missionComplete };
+    }
     pauseAudio();
     const score =
       runScore(this.distance, this.runCoins) +
@@ -435,12 +550,13 @@ export class Game {
     this.screen.newRecord = score > this.progress.best;
     applyRun(
       this.save,
-      this.distance,
-      this.runCoins,
+      (banked?.distance ?? this.distance) - (this.retryOrigin?.distance ?? 0),
+      this.runCoins - (this.retryOrigin?.coins ?? 0),
       score,
-      this.motion.gravityBonus / 40,
+      (this.motion.gravityBonus - (this.retryOrigin?.gravityBonus ?? 0)) / 40,
     );
-    this.save.crystals += this.runCrystals;
+
+    this.save.crystals += this.runCrystals - (this.retryOrigin?.crystals ?? 0);
     this.save.achievements['distance-1k'] ??= {
       progress: 0,
       unlocked: false,
@@ -456,7 +572,8 @@ export class Game {
     this.screen.saveData = this.save;
     this.syncSave();
     this.persist();
-    feedback('crash');
+    if (outcome === 'crashed') feedback('crash');
+    else if (outcome === 'finished') feedback('crystal');
     this.screen.update(this.snapshot());
   }
   private syncSave(): void {
@@ -488,7 +605,7 @@ export class Game {
     this.screen.profile.sound = true;
     this.screen.profile.haptics = true;
     this.screen.profile.reducedMotion = false;
-    this.screen.profile.graphicsQuality = 'auto';
+    Object.assign(this.screen.profile, this.save.settings);
     this.screen.page = 'home';
     this.screen.saveData = this.save;
     this.screen.coinBalance = 0;
@@ -500,6 +617,7 @@ export class Game {
   private readonly handleWorldItem = (
     item: TrackItem,
     nearMiss: boolean,
+    collision = false,
   ): void => {
     if (this.status !== 'running') return;
     if (item.kind === 'crystal') this.runCrystals++;
@@ -520,22 +638,13 @@ export class Game {
       this.powerups = collectPowerUp(this.powerups, item.powerUp);
       feedback('powerup');
     } else if (item.kind === 'hazard') {
-      const collision = collidesWithObstacle(
-        0,
-        item.lane,
-        this.lane,
-        this.motion.duckRemaining > 0,
-        this.motion.verticalPosition > 0.15,
-        0.55,
-        item.obstacle,
-      );
       if (collision) {
         const shield = consumeShield(this.powerups);
         this.powerups = shield.timers;
         if (shield.blocked) {
           this.bonusScore += 100;
           feedback('shield');
-        } else this.end();
+        } else this.end('crashed');
       } else if (nearMiss) {
         this.bonusScore += scoreWithCombo(
           40,
@@ -554,6 +663,16 @@ export class Game {
     this.lastTime = time;
     if (!this.backgrounded) {
       if (this.status === 'running') {
+        if (this.screen.profile.frameRate === 'auto' && this.targetFps === 60) {
+          this.slowFrameTime =
+            dt > 0.024
+              ? this.slowFrameTime + dt
+              : Math.max(0, this.slowFrameTime - dt * 0.5);
+          if (this.slowFrameTime > 3) {
+            this.targetFps = 30;
+            this.world.targetFrameMs = 1000 / 30;
+          }
+        }
         setGameplayAudio(true, runSpeed(this.distance));
         this.accumulator += Math.min(dt, 0.1);
         let steps = 0;
@@ -562,6 +681,13 @@ export class Game {
           this.accumulator >= FIXED_STEP &&
           steps < 6
         ) {
+          if (this.animationRemaining > 0) {
+            this.animationRemaining = Math.max(
+              0,
+              this.animationRemaining - FIXED_STEP,
+            );
+            if (this.animationRemaining === 0) this.animation = 'hoverboarding';
+          }
           advancePowerUpsInPlace(this.powerups, FIXED_STEP);
           this.comboRemaining = Math.max(0, this.comboRemaining - FIXED_STEP);
           if (this.comboRemaining === 0) this.combo = 1;
@@ -572,6 +698,8 @@ export class Game {
             this.powerups.speed > 0 ? 1.35 : 1,
           );
           if (wasAirborne && this.motion.verticalPosition === 0) {
+            this.animation = 'landing';
+            this.animationRemaining = 0.16;
             this.world.landingBurst();
             feedback('land');
           }
@@ -589,6 +717,21 @@ export class Game {
             this.powerups,
             this.handleWorldItem,
           );
+          if (this.status === 'running' && this.level) {
+            const marker = this.level.distance / 2;
+            if (this.distance >= this.level.distance) this.end('finished');
+            else if (!this.checkpoint && this.distance >= marker) {
+              this.checkpoint = {
+                distance: marker,
+                coins: this.runCoins,
+                crystals: this.runCrystals,
+                bonus: this.bonusScore,
+                gravityBonus: this.motion.gravityBonus,
+              };
+              this.screen.checkpointDistance = marker;
+              feedback('shield');
+            }
+          }
           const boostNow = this.powerups.speed > 0;
           if (boostNow && !this.speedBoostActive) feedback('speed');
           this.speedBoostActive = boostNow;
@@ -626,10 +769,22 @@ export class Game {
           ['home', 'characters', 'boards', 'environments', 'tutorial'].includes(
             this.screen.page,
           ))
-      )
-        this.world.render(dt, this.status === 'menu', this.distance);
+      ) {
+        const interval = 1000 / this.targetFps;
+        if (time - this.lastRendered >= interval - 1) {
+          this.world.render(
+            Math.min((time - (this.lastRendered || time)) / 1000, 0.1),
+            this.status === 'menu',
+            this.distance,
+          );
+          this.performanceOverlay?.update(
+            time,
+            (time - (this.lastRendered || time)) / 1000,
+          );
+          this.lastRendered = time;
+        }
+      }
     }
-    this.performanceOverlay?.update(time, dt);
     this.scheduleFrame();
   };
 }

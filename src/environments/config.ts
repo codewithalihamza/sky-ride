@@ -19,7 +19,11 @@ export interface EnvironmentConfig {
   fillIntensity: number;
   track: { edge: number; center: number; deck: number; glow: number };
   decorations:
-    'cloud-kingdom' | 'neon-city' | 'sunset-valley' | 'frozen-heights';
+    | 'cloud-kingdom'
+    | 'neon-city'
+    | 'sunset-valley'
+    | 'frozen-heights'
+    | 'sky-forest';
   particles: {
     kind: 'cloud-drift' | 'city-glints' | 'sunset-haze' | 'snow';
     color: number;
@@ -34,8 +38,8 @@ export const ENVIRONMENTS: readonly EnvironmentConfig[] = [
     name: 'Cloud Kingdom',
     description: 'Floating gardens above a luminous sea of clouds.',
     cost: 0,
-    sky: [0.13, 0.4, 0.65],
-    horizon: [0.42, 0.72, 0.82],
+    sky: [0.26, 0.62, 0.84],
+    horizon: [0.76, 0.88, 0.85],
     fog: 0x90c5cd,
     fogDensity: 0.0052,
     ambient: 0xe5f2ec,
@@ -46,7 +50,7 @@ export const ENVIRONMENTS: readonly EnvironmentConfig[] = [
     keyIntensity: 2.1,
     fillColor: 0x8ee9f6,
     fillIntensity: 0.55,
-    track: { edge: 0x29c5c6, center: 0xffae4d, deck: 0x896850, glow: 0x54f9f0 },
+    track: { edge: 0x29c5c6, center: 0xff862e, deck: 0x896850, glow: 0x54f9f0 },
     decorations: 'cloud-kingdom',
     particles: { kind: 'cloud-drift', color: 0xeafcff, count: 0 },
     ambientAudio: { volume: 0.23, rate: 1 },
@@ -116,6 +120,28 @@ export const ENVIRONMENTS: readonly EnvironmentConfig[] = [
     decorations: 'frozen-heights',
     particles: { kind: 'snow', color: 0xe5faff, count: 180 },
     ambientAudio: { volume: 0.2, rate: 0.9 },
+  },
+  {
+    id: 4,
+    name: 'Sky Forest',
+    description: 'Cedar groves and floating cascades.',
+    cost: 380,
+    sky: [0.035, 0.26, 0.28],
+    horizon: [0.57, 0.82, 0.53],
+    fog: 0x77a98d,
+    fogDensity: 0.008,
+    ambient: 0xc4eee0,
+    hemisphereSky: 0xbeedc6,
+    hemisphereGround: 0x3c6056,
+    hemisphereIntensity: 1.05,
+    keyColor: 0xffdc92,
+    keyIntensity: 2.3,
+    fillColor: 0x56cdb6,
+    fillIntensity: 0.72,
+    track: { edge: 0x21bea0, center: 0xdda34c, deck: 0x365d4c, glow: 0x8bffd5 },
+    decorations: 'sky-forest',
+    particles: { kind: 'sunset-haze', color: 0xe7ff88, count: 48 },
+    ambientAudio: { volume: 0.22, rate: 0.94 },
   },
 ] as const;
 
