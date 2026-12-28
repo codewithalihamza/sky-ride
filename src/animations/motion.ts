@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { RiderRig } from '../entities/rider';
+import { poseDeckLeg } from './deckStance';
 import { smooth } from '../utils/math';
 
 export type RiderAnimation =
@@ -32,8 +33,7 @@ export function animateRider(
     head,
     leftArm,
     rightArm,
-    leftLeg,
-    rightLeg,
+    legs,
     hair,
     core,
     trails,
@@ -45,7 +45,8 @@ export function animateRider(
     8,
     dt,
   );
-  const blinkPhase = elapsed % 4.7;
+  const signature = rig.personality;
+  const blinkPhase = (elapsed + signature * 0.31) % 4.7;
   rig.eyes.scale.y = Math.max(
     0.08,
     Math.min(1, Math.abs(blinkPhase - 3.6) * 17),
@@ -67,7 +68,17 @@ export function animateRider(
   const airborne =
     action === 'jumping' ? 0.65 : action === 'landing' ? -0.14 : 0;
   const coasting = action === 'hoverboarding';
-  const balance = coasting ? Math.sin(elapsed * 2.25) * 0.045 : 0;
+  const idle = action === 'idle';
+  const balance =
+    coasting || idle
+      ? Math.sin(elapsed * (1.65 + signature * 0.09) + signature) * 0.055
+      : 0;
+  const celebrating = action === 'victory';
+  const salute = celebrating
+    ? 1.25 + Math.sin(elapsed * 6 + signature) * 0.26
+    : 0;
+  const lead = signature % 2 === 0 ? 1 : -1;
+  const running = action === 'running' ? Math.sin(elapsed * 12) * 0.46 : 0;
   const duck = action === 'ducking' ? -0.48 : 0;
   torso.position.y = smooth(
     torso.position.y,
@@ -102,13 +113,21 @@ export function animateRider(
   );
   leftArm.rotation.x = smooth(
     leftArm.rotation.x,
-    airborne * 0.55 + duck + (coasting ? 0.17 + balance : 0),
+    airborne * 0.55 +
+      duck +
+      running -
+      salute * (lead < 0 ? 0.4 : 0.7) +
+      (coasting ? 0.17 + balance : 0),
     10,
     dt,
   );
   rightArm.rotation.x = smooth(
     rightArm.rotation.x,
-    -airborne * 0.55 + duck - (coasting ? 0.21 - balance : 0),
+    -airborne * 0.55 +
+      duck -
+      running -
+      salute * (lead > 0 ? 0.4 : 0.7) -
+      (coasting ? 0.21 - balance : 0),
     10,
     dt,
   );
@@ -121,28 +140,30 @@ export function animateRider(
   boardRoot.rotation.z = smooth(boardRoot.rotation.z, -leanTarget * 0.5, 8, dt);
   leftArm.rotation.z = smooth(
     leftArm.rotation.z,
-    -0.5 - leanTarget * 0.7 - duck - balance,
+    -0.5 - leanTarget * 0.7 - duck - balance - salute * (lead < 0 ? 1 : 0.35),
     7,
     dt,
   );
   rightArm.rotation.z = smooth(
     rightArm.rotation.z,
-    0.5 - leanTarget * 0.7 + duck - balance,
+    0.5 - leanTarget * 0.7 + duck - balance + salute * (lead > 0 ? 1 : 0.35),
     7,
     dt,
   );
-  leftLeg.rotation.x = smooth(
-    leftLeg.rotation.x,
-    action === 'running' ? Math.sin(elapsed * 12) * 0.55 : airborne * 0.55,
+  for (const leg of legs) {
+    poseDeckLeg(
+      leg,
+      torso.position.y - boardRoot.position.y - 0.47,
+      torso.position.z - 0.105,
+    );
+  }
+  head.rotation.y = smooth(
+    head.rotation.y,
+    -leanTarget * 0.9 + lead * balance * 2,
     9,
     dt,
   );
-  rightLeg.rotation.x = smooth(
-    rightLeg.rotation.x,
-    action === 'running' ? -Math.sin(elapsed * 12) * 0.55 : -airborne * 0.55,
-    9,
-    dt,
-  );
+  head.rotation.x = smooth(head.rotation.x, duck * 0.25 - salute * 0.08, 9, dt);
   group.rotation.y = smooth(group.rotation.y, Math.PI, 12, dt);
   hair.rotation.z = smooth(hair.rotation.z, -leanTarget * 0.2, 6, dt);
   const boost =

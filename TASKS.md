@@ -196,3 +196,31 @@ Android debug artifact: [app-debug.apk](android/app/build/outputs/apk/debug/app-
 - [ ] Build a release-signed APK with the project's release credentials.
 
 See [the flight update verification report](docs/FLIGHT_UPDATE.md) for captures, test results and build details.
+
+## Rendering and rider-motion pass
+
+- [x] Integrate the in-progress rendering upgrade with the eight existing worlds. Use local WebP surface maps, instanced scenery and track details, environment lighting, contact shadows, weather, animated water and waterfalls, and a High-tier HDR bloom and planar-reflection path.
+- [x] Keep the existing rider IDs and hoverboard geometry. Add a two-joint stance with deck-local boot targets, strengthen the crouch and landing poses, and play a short rider-specific victory gesture while the level results are visible.
+- [x] Exercise sustained-load graphics fallback and recovery in Vitest. Verify deck contact throughout coasting, jumping, landing, ducking, steering, gravity switching and victory.
+- [x] Pass ESLint, 37 Vitest tests, the TypeScript/Vite production build and all 15 serial Playwright tests. Vite reports an 867 kB main JavaScript chunk.
+- [x] Capture and inspect portrait Cloud Kingdom, Neon City and River Valley before and after screenshots. The final comparison captures recorded no JavaScript or browser console errors.
+- [x] Assemble and inspect the production Android release APK. Package com.skyride.game, version 1.1.0 (3), minimum SDK 26 and target SDK 36. The distributable release still requires the project's signing credentials.
+- [ ] Replace the existing 10 articulated riders with finished, artist-authored skinned GLBs. No finished rigs or Blender installation were present. The current pass keeps the original rider meshes, and it does not ship new skeleton clips or a separate running/slide locomotion system.
+- [ ] Complete performance, thermals, battery, touch and haptics testing on physical low-end and midrange Android hardware.
+
+### Portrait desktop Chrome comparison
+
+The captures use a 390 × 844 viewport. Each row averages eight overlay readings. Graphics preset is the saved setting, and the adaptive renderer can change the active tier. These observations are sensitive to route position, shadow updates, and host scheduling. They do not establish hardware FPS, GPU timings, or sustained thermal performance.
+
+| Scene and requested preset | FPS before → after | Mean draw calls before → after | Active tier sampled after |
+| --- | ---: | ---: | --- |
+| Cloud Kingdom, Auto | 60.00 → 60.00 | 427.25 → 322.13 | PBR and atmosphere |
+| Neon City, High | 59.25 → 59.75 | 347.13 → 283.63 | PBR and atmosphere |
+| River Valley, High | 59.75 → 59.75 | 378.25 → 307.25 | HDR bloom and planar water |
+| River Valley, Low | 59.75 → 60.00 | 162.50 → 157.75 | Base materials |
+
+The track surface pattern is visible in all three worlds. Cloud Kingdom's trackside water reads more clearly, and River Valley's textured bluffs remain readable on Low. Neon City reduced to the middle effects tier during its samples. The River Valley comparison camera is centered on the track, so the screenshot offers a limited view of the river itself. A separate 45-second Playwright session averaged 59.69 FPS across 49 samples, with a 45 FPS low and maximum reported interval of 22.4 ms. Geometry count was 346 before and 336 after five world cycles. Ride-session geometry count changed by +54 and reported JS heap by −9 MB. These snapshots do not establish steady-state memory behavior.
+
+[Cloud before](docs/screenshots/rendering/before/cloud.png) · [Cloud after](docs/screenshots/rendering/after/cloud.png) · [Neon before](docs/screenshots/rendering/before/neon.png) · [Neon after](docs/screenshots/rendering/after/neon.png) · [River before](docs/screenshots/rendering/before/river.png) · [River after](docs/screenshots/rendering/after/river.png) · [Rider preview](docs/screenshots/rendering/after/rider.png) · [Raw before metrics](docs/screenshots/rendering/before/metrics.json) · [Raw after metrics](docs/screenshots/rendering/after/metrics.json)
+
+The API 37 emulator installed a development-signed copy of the minified release APK and rendered the home screen and a 70 m ride with touch controls and a retained save. The unsigned release artifact remains separate. Emulator diagnostics also reported an edge-swipe gesture monitor timeout, so this smoke test does not establish reliable native gesture latency. [Android home](docs/screenshots/rendering/after/android-home.png) · [Android gameplay](docs/screenshots/rendering/after/android-ride.png)

@@ -527,6 +527,7 @@ export class Game {
     this.status = 'over';
     this.screen.page = 'home';
     this.animation = outcome === 'finished' ? 'victory' : 'collision';
+    this.animationRemaining = outcome === 'finished' ? 2.4 : 0;
     this.screen.crashed = outcome === 'crashed';
     const banked = outcome === 'crashed' ? this.checkpoint : undefined;
     if (banked) {
@@ -787,8 +788,14 @@ export class Game {
         }
       }
       if (this.status !== 'running') setGameplayAudio(false, 0);
+      const celebrating =
+        this.status === 'over' &&
+        this.animation === 'victory' &&
+        this.animationRemaining > 0;
+      if (celebrating) this.animationRemaining -= dt;
       if (
         this.status === 'running' ||
+        celebrating ||
         (this.status === 'menu' &&
           ['home', 'characters', 'boards', 'environments', 'tutorial'].includes(
             this.screen.page,
@@ -800,6 +807,7 @@ export class Game {
             Math.min((time - (this.lastRendered || time)) / 1000, 0.1),
             this.status === 'menu',
             this.distance,
+            celebrating ? this.side : undefined,
           );
           this.performanceOverlay?.update(
             time,

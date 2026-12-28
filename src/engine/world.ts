@@ -24,7 +24,15 @@ import type { GravityZone } from '../types/game';
 import { TrackGenerator } from '../procedural/generator';
 import { ObjectPool } from '../procedural/pool';
 import { environmentConfig } from '../environments/config';
-import { GRAPHICS_PRESETS, type GraphicsQuality } from '../config/graphics';
+import { SurfaceMaps } from '../rendering/surfaces';
+import { CinematicFinish } from '../rendering/finish';
+import { RenderBudget } from '../rendering/budget';
+import { createContactShadow } from '../rendering/lighting';
+import {
+  GRAPHICS_PRESETS,
+  type EffectsTier,
+  type GraphicsQuality,
+} from '../config/graphics';
 
 export class World {
   readonly renderer: THREE.WebGLRenderer;
@@ -43,9 +51,13 @@ export class World {
   private segmentLimit = 14;
   private devicePixelRatio = 1;
   targetFrameMs = 1000 / 60;
-  private adaptiveFrameTime = 0;
-  private adaptiveWindow = 0;
-  private adaptiveSampleCount = 0;
+  private readonly surfaces = new SurfaceMaps();
+  private finish?: CinematicFinish;
+  private readonly contact = createContactShadow();
+  private budget = new RenderBudget(1);
+  private effectsTier: EffectsTier = 1;
+  private shadowFrames = 0;
+  private readonly hdrAvailable: boolean;
   private readonly hiddenInstanceMatrix = new THREE.Matrix4().makeScale(
     0,
     0,
@@ -94,22 +106,28 @@ export class World {
   ) {
     this.environment = environment;
     this.graphicsQuality = quality;
+    this.effectsTier = GRAPHICS_PRESETS[quality].effects;
+    this.budget = new RenderBudget(this.effectsTier);
+    this.surfaces.setDetail(this.effectsTier > 0);
     this.segmentLimit = GRAPHICS_PRESETS[quality].activeSegments;
     this.renderer = new THREE.WebGLRenderer({
       antialias: true,
       powerPreference: 'high-performance',
       alpha: false,
     });
+    this.hdrAvailable = this.renderer.extensions.has('EXT_color_buffer_float');
+    this.renderer.info.autoReset = false;
+    this.renderer.shadowMap.autoUpdate = false;
     this.devicePixelRatio = Math.max(1, window.devicePixelRatio || 1);
     this.renderer.setPixelRatio(this.pixelRatioForQuality(quality));
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.04;
-    this.configureShadows(quality);
     container.appendChild(this.renderer.domElement);
-    this.sky = createSky(this.scene, environment);
+    this.sky = createSky(this.scene, environment, this.surfaces);
     this.sky.setQuality(quality);
-    this.configureShadows(quality);
+    this.applyEffects(this.effectsTier);
+    this.scene.add(this.contact);
     const rider = createRider(boardIndex);
     this.rig = rider;
     this.rider = rider.group;
@@ -204,27 +222,53 @@ export class World {
   }
   private configureShadows(quality: GraphicsQuality): void {
     const preset = GRAPHICS_PRESETS[quality];
-    this.renderer.shadowMap.enabled = preset.shadows;
-    this.renderer.shadowMap.type =
-      quality === 'high' ? THREE.PCFSoftShadowMap : THREE.PCFShadowMap;
+    this.renderer.shadowMap.enabled = preset.shadows && this.effectsTier > 0;
+    this.renderer.shadowMap.type = THREE.PCFShadowMap;
+    this.renderer.shadowMap.needsUpdate = this.renderer.shadowMap.enabled;
+    const mapSize =
+      this.effectsTier === 2
+        ? preset.shadowMapSize
+        : Math.min(512, preset.shadowMapSize);
     for (const object of this.scene.children)
       if (object instanceof THREE.DirectionalLight) {
         if (
           !object.shadow.mapSize.equals({
-            x: preset.shadowMapSize,
-            y: preset.shadowMapSize,
+            x: mapSize,
+            y: mapSize,
           })
         ) {
           object.shadow.map?.dispose();
           object.shadow.map = null;
         }
-        object.shadow.mapSize.set(preset.shadowMapSize, preset.shadowMapSize);
+        object.shadow.mapSize.set(mapSize, mapSize);
         object.shadow.needsUpdate = true;
       }
   }
+  private applyEffects(tier: EffectsTier): void {
+    this.effectsTier = tier;
+    this.surfaces.setDetail(tier > 0);
+    this.sky.setOptionalEffects(this.hdrAvailable ? tier : Math.min(1, tier));
+    this.configureShadows(this.graphicsQuality);
+    // Drop HDR targets completely when using direct rendering.
+    if (tier === 2 && this.hdrAvailable)
+      this.finish ??= new CinematicFinish(this.renderer);
+    else {
+      this.finish?.dispose();
+      this.finish = undefined;
+    }
+    const grade = environmentConfig(this.environment);
+    const neutral = [1.04, 0.97, 1.06, 0.99, 1.035, 1.01, 1.045, 1.01];
+    this.renderer.toneMappingExposure = neutral[grade.id] ?? 1.03;
+    this.finish?.grade(
+      grade.decorations === 'neon-city' ? 1.11 : 1.055,
+      grade.decorations === 'frozen-heights' ? 1.0 : 1.025,
+    );
+  }
   private applyQuality(quality: GraphicsQuality): void {
     this.graphicsQuality = quality;
-    this.configureShadows(quality);
+    const tier = GRAPHICS_PRESETS[quality].effects;
+    this.budget = new RenderBudget(tier);
+    this.applyEffects(tier);
     this.trail.setQuality(GRAPHICS_PRESETS[quality].instanceRatio);
     this.bursts.setQuality(GRAPHICS_PRESETS[quality].instanceRatio);
     this.sky.setQuality(quality);
@@ -265,6 +309,7 @@ export class World {
     geometries: number;
     textures: number;
     pixelRatio: number;
+    effects: string;
     contextAvailable: boolean;
   } {
     let objects = 0;
@@ -278,27 +323,24 @@ export class World {
       geometries: this.renderer.info.memory.geometries,
       textures: this.renderer.info.memory.textures,
       pixelRatio: this.renderer.getPixelRatio(),
+      effects: this.finish
+        ? this.environment === 2 || this.environment === 7
+          ? 'HDR bloom + planar water'
+          : 'HDR bloom'
+        : this.effectsTier === 1
+          ? 'PBR + atmosphere'
+          : 'Base materials',
       contextAvailable: this.contextAvailable,
     };
   }
   private adaptResolution(dt: number): void {
-    if (this.graphicsQuality !== 'auto' || dt <= 0) return;
-    this.adaptiveFrameTime = this.adaptiveFrameTime
-      ? this.adaptiveFrameTime * 0.92 + dt * 0.08
-      : dt;
-    this.adaptiveWindow += dt;
-    this.adaptiveSampleCount++;
-    if (this.adaptiveWindow < 1.5 || this.adaptiveSampleCount < 45) return;
-    this.adaptiveWindow = 0;
-    this.adaptiveSampleCount = 0;
+    if (this.graphicsQuality === 'low') return;
+    const selected = this.budget.update(dt, this.targetFrameMs / 1000);
+    if (!selected) return;
+    if (selected.tier !== this.effectsTier) this.applyEffects(selected.tier);
     const current = this.renderer.getPixelRatio();
-    const max = Math.min(this.devicePixelRatio, 1.75);
-    const next =
-      this.adaptiveFrameTime > (this.targetFrameMs / 1000) * 1.25
-        ? Math.max(0.8, current - 0.12)
-        : this.adaptiveFrameTime < (this.targetFrameMs / 1000) * 1.02
-          ? Math.min(max, current + 0.06)
-          : current;
+    const max = this.pixelRatioForQuality(this.graphicsQuality);
+    const next = Math.max(0.8, Math.min(max, current + selected.scaleStep));
     if (Math.abs(next - current) < 0.01) return;
     this.renderer.setPixelRatio(next);
     this.renderer.setSize(this.width, this.height, false);
@@ -320,10 +362,10 @@ export class World {
     if (selectedEnvironment !== this.environment) {
       this.sky.dispose();
       this.environment = selectedEnvironment;
-      this.sky = createSky(this.scene, selectedEnvironment);
+      this.sky = createSky(this.scene, selectedEnvironment, this.surfaces);
       this.sky.setMotion(this.effectsEnabled);
       this.sky.setQuality(this.graphicsQuality);
-      this.configureShadows(this.graphicsQuality);
+      this.applyEffects(this.effectsTier);
       this.reset();
     } else this.sky.setMotion(this.effectsEnabled);
     this.setCharacter(character);
@@ -457,6 +499,7 @@ export class World {
         : this.finishDistance === plan.index * SEGMENT_LENGTH * 2
           ? 'checkpoint'
           : undefined,
+      this.surfaces,
     );
     segment.group.position.z = distance - plan.index * SEGMENT_LENGTH;
     this.segments.push(segment);
@@ -650,13 +693,32 @@ export class World {
       this.speedLines.scale.z = 1;
     }
   }
-  render(dt = 0, preview = false, distance = 0): void {
+  render(
+    dt = 0,
+    preview = false,
+    distance = 0,
+    celebrationSide?: number,
+  ): void {
     this.resize();
     if (!this.contextAvailable) return;
     this.adaptResolution(dt);
     if (!this.reducedMotion || this.ambienceTime < this.practiceUntil)
       this.ambienceTime += dt;
     this.sky.update(this.ambienceTime, distance);
+    if (celebrationSide !== undefined) {
+      animateRider(
+        this.rig,
+        this.rider.position.x,
+        trackHeightAt(distance) + (celebrationSide === 1 ? -0.05 : -1.58),
+        celebrationSide,
+        this.reducedMotion ? 0 : this.ambienceTime,
+        dt,
+        0,
+        'victory',
+      );
+    }
+    this.rig.stance.visible =
+      !preview || this.cinematic || this.previewMode !== 'board';
     if (preview) {
       for (const child of this.rider.children)
         child.visible = this.previewMode !== 'environment';
@@ -668,19 +730,12 @@ export class World {
         this.ambienceTime,
         dt,
         0,
-        this.ambienceTime < this.practiceUntil
-          ? this.practiceAction
-          : 'hoverboarding',
+        this.ambienceTime < this.practiceUntil ? this.practiceAction : 'idle',
       );
       this.rig.group.position.y =
         0.1 + Math.sin(this.ambienceTime * 1.25) * 0.12;
       this.rig.group.rotation.y =
         Math.sin(this.ambienceTime * 0.32) * 0.36 + Math.PI / 2;
-      this.rig.boardRoot.rotation.z = Math.sin(this.ambienceTime * 1.4) * 0.07;
-      this.rig.leftArm.rotation.z =
-        -0.42 + Math.sin(this.ambienceTime * 1.6) * 0.12;
-      this.rig.rightArm.rotation.z =
-        0.42 - Math.sin(this.ambienceTime * 1.6) * 0.12;
       this.camera.position.x = smooth(
         this.camera.position.x,
         Math.sin(this.ambienceTime * 0.2) * 0.65,
@@ -734,7 +789,28 @@ export class World {
         } else this.rider.scale.y = 1;
       }
     }
-    this.renderer.render(this.scene, this.camera);
+    const ground = trackHeightAt(distance);
+    this.contact.visible =
+      !preview &&
+      this.camera.position.y > ground &&
+      this.rider.position.y < ground + 1.45;
+    if (this.contact.visible) {
+      this.contact.position.set(this.rider.position.x, ground - 0.958, 0.14);
+      this.contact.rotation.x =
+        -Math.PI / 2 -
+        Math.atan(
+          (trackHeightAt(distance + 1) - trackHeightAt(distance - 1)) * 0.5,
+        );
+    }
+    const shadowPeriod = this.effectsTier === 2 ? 2 : 3;
+    if (
+      this.renderer.shadowMap.enabled &&
+      this.shadowFrames++ % shadowPeriod === 0
+    )
+      this.renderer.shadowMap.needsUpdate = true;
+    this.renderer.info.reset();
+    if (this.finish) this.finish.render(this.renderer, this.scene, this.camera);
+    else this.renderer.render(this.scene, this.camera);
   }
   destroy(): void {
     window.removeEventListener('resize', this.resize);
@@ -752,6 +828,22 @@ export class World {
     this.trail.dispose();
     this.bursts.dispose();
     disposeTrackResources();
+    this.finish?.dispose();
+    this.surfaces.dispose();
+    this.contact.geometry.dispose();
+    (this.contact.material as THREE.Material).dispose();
+    const riderGeometries = new Set<THREE.BufferGeometry>();
+    const riderMaterials = new Set<THREE.Material>();
+    this.rider.traverse((object) => {
+      if (!(object instanceof THREE.Mesh)) return;
+      riderGeometries.add(object.geometry);
+      for (const material of Array.isArray(object.material)
+        ? object.material
+        : [object.material])
+        riderMaterials.add(material);
+    });
+    for (const geometry of riderGeometries) geometry.dispose();
+    for (const material of riderMaterials) material.dispose();
     this.renderer.dispose();
     this.landRing.geometry.dispose();
     (this.landRing.material as THREE.Material).dispose();

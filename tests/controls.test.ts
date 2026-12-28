@@ -63,11 +63,39 @@ describe('mobile control preferences and rider stability', () => {
   });
   it('rests both boot soles on the deck instead of floating above it', () => {
     const rig = createRider(0);
-    rig.group.updateMatrixWorld(true);
-    const deckTop = new THREE.Box3().setFromObject(rig.boardRoot).max.y;
-    for (const leg of [rig.leftLeg, rig.rightLeg]) {
-      const sole = new THREE.Box3().setFromObject(leg).min.y;
-      expect(Math.abs(sole - deckTop)).toBeLessThan(0.04);
+    const expected = new THREE.Vector3();
+    const actual = new THREE.Vector3();
+    for (const action of [
+      'hoverboarding',
+      'jumping',
+      'landing',
+      'ducking',
+      'lean-left',
+      'gravity-switch',
+      'victory',
+    ] as const) {
+      for (let frame = 0; frame < 30; frame++) {
+        animateRider(
+          rig,
+          0,
+          0,
+          action === 'gravity-switch' ? -1 : 1,
+          frame / 60,
+          1 / 60,
+          1.4,
+          action,
+        );
+        rig.group.updateMatrixWorld(true);
+        for (const leg of rig.legs) {
+          leg.ankle.getWorldPosition(actual);
+          rig.boardRoot.worldToLocal(actual);
+          expected.set(leg.deckX, 0.36, leg.deckZ);
+          expect(actual.distanceTo(expected)).toBeLessThan(1e-6);
+          expect(
+            leg.hip.rotation.x + leg.knee.rotation.x + leg.ankle.rotation.x,
+          ).toBeCloseTo(0);
+        }
+      }
     }
   });
   it('keeps duck height bounded and the jumping board attached', () => {

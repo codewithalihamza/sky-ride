@@ -1,3 +1,8 @@
+import {
+  LEG_LENGTH,
+  poseDeckLeg,
+  type DeckLeg,
+} from '../animations/deckStance';
 import { mergeStaticMeshes } from '../rendering/batch';
 import * as THREE from 'three';
 import { RIDERS } from '../config/riders';
@@ -14,8 +19,9 @@ export interface RiderRig {
   eyes: THREE.Group;
   leftArm: THREE.Group;
   rightArm: THREE.Group;
-  leftLeg: THREE.Group;
-  rightLeg: THREE.Group;
+  legs: DeckLeg[];
+  stance: THREE.Group;
+  personality: number;
   hair: THREE.Group;
   core: THREE.Mesh;
   trails: THREE.Mesh[];
@@ -221,7 +227,7 @@ export function createRider(boardIndex: number): RiderRig {
     ).rotation.y = Math.PI / 2;
     mesh(
       new THREE.CylinderGeometry(0.145, 0.145, 0.08, 12),
-      glow(0xff923f),
+      glow(0xff923f, 2.25),
       boardRoot,
       x,
       -0.13,
@@ -230,7 +236,7 @@ export function createRider(boardIndex: number): RiderRig {
   }
   const core = mesh(
     new THREE.OctahedronGeometry(0.21, 1),
-    glow(0x6efff2),
+    glow(0x6efff2, 2.75),
     boardRoot,
     0,
     -0.2,
@@ -239,7 +245,7 @@ export function createRider(boardIndex: number): RiderRig {
   const trails = [-0.45, 0.45].map((x) => {
     const trail = mesh(
       new THREE.ConeGeometry(0.14, 1.55, 7),
-      glow(0x4cf3f1),
+      glow(0x4cf3f1, 2.38),
       boardRoot,
       x,
       -0.17,
@@ -251,50 +257,93 @@ export function createRider(boardIndex: number): RiderRig {
     (trail.material as THREE.MeshBasicMaterial).opacity = 0.68;
     return trail;
   });
-  ellipsoid(
-    group,
-    dark,
-    new THREE.Vector3(0, 1.13, 0),
-    new THREE.Vector3(0.34, 0.25, 0.23),
-  );
-  const feet = new THREE.Group();
-  feet.position.y = 0.17;
-  group.add(feet);
-  const leftLeg = limb(feet, dark, -0.22, 0.94, 0.64, 0.15, -0.12);
-  const rightLeg = limb(feet, dark, 0.22, 0.94, 0.64, 0.15, 0.12);
-  for (const [x, leg] of [
-    [-0.22, leftLeg],
-    [0.22, rightLeg],
-  ] as const) {
+  const pelvis = new THREE.Group();
+  const stance = new THREE.Group();
+  boardRoot.add(stance);
+  const legs = [-1, 1].map((side): DeckLeg => {
+    const hip = new THREE.Group();
+    const knee = new THREE.Group();
+    const ankle = new THREE.Group();
+    stance.add(hip);
+    hip.add(knee);
+    knee.add(ankle);
+    knee.position.y = -LEG_LENGTH;
+    ankle.position.y = -LEG_LENGTH;
+
+    // Continuous tapered contours meet underneath the padded knee.
+    const trouser = (
+      parent: THREE.Group,
+      top: number,
+      bottom: number,
+      overlap: number,
+    ): void => {
+      const profile = [
+        new THREE.Vector2(top * 0.65, overlap),
+        new THREE.Vector2(top, 0.025),
+        new THREE.Vector2(top * 1.04, -0.12),
+        new THREE.Vector2(bottom * 1.03, -0.33),
+        new THREE.Vector2(bottom, -LEG_LENGTH - 0.055),
+      ];
+      mesh(
+        new THREE.LatheGeometry(profile.reverse(), 12),
+        dark,
+        parent,
+        0,
+        0,
+        0,
+      );
+    };
+    trouser(hip, 0.164, 0.128, 0.065);
+    trouser(knee, 0.148, 0.096, 0.145);
+
+    const upper = [
+      new THREE.Vector2(0.02, 0.13),
+      new THREE.Vector2(0.11, 0.11),
+      new THREE.Vector2(0.149, 0.015),
+      new THREE.Vector2(0.158, -0.064),
+      new THREE.Vector2(0.145, -0.11),
+      new THREE.Vector2(0.014, -0.11),
+    ];
     mesh(
-      new THREE.BoxGeometry(0.34, 0.2, 0.5),
+      new THREE.LatheGeometry(upper.reverse(), 16),
       shoeWhite,
-      leg,
-      x * 0.08,
-      -0.77,
-      0.19,
-    );
+      ankle,
+      0,
+      0,
+      0.078,
+    ).scale.z = 1.53;
     mesh(
-      new THREE.BoxGeometry(0.35, 0.055, 0.5),
+      new THREE.LatheGeometry(
+        [
+          new THREE.Vector2(0.01, -0.106),
+          new THREE.Vector2(0.151, -0.106),
+          new THREE.Vector2(0.158, -0.12),
+          new THREE.Vector2(0.14, -0.142),
+          new THREE.Vector2(0.01, -0.142),
+        ],
+        16,
+      ),
       orange,
-      leg,
-      x * 0.08,
-      -0.87,
-      0.18,
-    );
-    mesh(
-      new THREE.BoxGeometry(0.3, 0.055, 0.06),
-      dark,
-      leg,
-      x * 0.08,
-      -0.66,
-      0.445,
-    );
-  }
+      ankle,
+      0,
+      0,
+      0.078,
+    ).scale.z = 1.53;
+    const leg = { hip, knee, ankle, deckX: side * 0.245, deckZ: side * 0.115 };
+    poseDeckLeg(leg, 1.21, -0.05);
+    return leg;
+  });
 
   const torso = new THREE.Group();
   torso.position.y = 1.7;
   group.add(torso);
+  torso.add(pelvis);
+  ellipsoid(
+    pelvis,
+    dark,
+    new THREE.Vector3(0, -0.43, -0.025),
+    new THREE.Vector3(0.345, 0.22, 0.236),
+  );
   ellipsoid(
     torso,
     jacket,
@@ -626,6 +675,7 @@ export function createRider(boardIndex: number): RiderRig {
 
   function setDesign(index: number): void {
     const design = RIDERS[index] ?? RIDERS[0];
+    rig.personality = RIDERS.findIndex((rider) => rider.cut === design.cut);
     jacket.color.setHex(design.jacket);
     orange.color.setHex(design.trim);
     blue.color.setHex(design.hair);
@@ -633,24 +683,14 @@ export function createRider(boardIndex: number): RiderRig {
     for (const [cut, object] of cuts) object.visible = cut === design.cut;
     for (const [gear, object] of outfits) object.visible = gear === design.gear;
   }
-  setDesign(0);
 
   // Preserve animated pivots and the board material used by the garage.
   board.userData.noMerge = true;
   core.userData.noMerge = true;
   for (const trail of trails) trail.userData.noMerge = true;
-  for (const pivot of [
-    leftArm,
-    rightArm,
-    leftLeg,
-    rightLeg,
-    hair,
-    head,
-    torso,
-    boardRoot,
-  ])
+  for (const pivot of [leftArm, rightArm, hair, head, torso, boardRoot])
     mergeStaticMeshes(pivot);
-  return {
+  const rig: RiderRig = {
     group,
     board,
     boardRoot,
@@ -660,10 +700,13 @@ export function createRider(boardIndex: number): RiderRig {
     eyes,
     leftArm,
     rightArm,
-    leftLeg,
-    rightLeg,
+    legs,
+    stance,
+    personality: 0,
     hair,
     core,
     trails,
   };
+  setDesign(0);
+  return rig;
 }

@@ -5,8 +5,11 @@ export const mat = (
   metalness = 0.05,
 ): THREE.MeshStandardMaterial =>
   new THREE.MeshStandardMaterial({ color, roughness, metalness });
-export const glow = (color: number): THREE.MeshBasicMaterial =>
-  new THREE.MeshBasicMaterial({ color });
+export function glow(color: number, intensity = 1): THREE.MeshBasicMaterial {
+  return new THREE.MeshBasicMaterial({
+    color: new THREE.Color(color).multiplyScalar(intensity),
+  });
+}
 export function mesh(
   geometry: THREE.BufferGeometry,
   material: THREE.Material,

@@ -1,5 +1,12 @@
 import * as THREE from 'three';
 import { mergeStaticMeshes } from '../rendering/batch';
+import { instanceCell, vegetationWind } from '../rendering/instances';
+import type { SurfaceMaps } from '../rendering/surfaces';
+import {
+  riverSurface,
+  waterfallSurface,
+  WATER_REFLECTION_LAYER,
+} from './water';
 import { glow, mat, mesh } from '../rendering/materials';
 
 export type Terrain =
@@ -8,6 +15,8 @@ export type Terrain =
 export function createTerrain(
   parent: THREE.Group,
   terrain: Terrain,
+  surfaces: SurfaceMaps,
+  horizon: THREE.Color,
 ): (time: number, distance: number) => void {
   const city = terrain === 'modern-city';
   const desert = terrain === 'desert-safari';
@@ -22,13 +31,42 @@ export function createTerrain(
     city ? 0x497b87 : desert ? 0xf0a664 : jungle ? 0x85876b : 0x71934c,
     0.75,
   );
-  const water = mat(jungle ? 0x316b62 : 0x258f91, 0.24, 0.18);
-  const foam = glow(0x83d8cb);
+  const water =
+    !city && !desert
+      ? riverSurface(jungle ? 18 : 30, jungle ? 0x346b61 : 0x2b9690, horizon)
+      : undefined;
+  if (water) parent.add(water);
+  const fallMaterial =
+    terrain === 'river-valley' ? waterfallSurface(0x4ecbd2) : undefined;
+  surfaces.apply(ground, 'ground');
+  surfaces.apply(stone, city ? 'facade' : 'ground');
   const leaf = mat(desert ? 0x89ac54 : 0x308455);
   const leafLight = mat(desert ? 0xabc26a : 0x60ad51);
   const bark = mat(0x70533e);
   const glass = mat(0x396878, 0.28, 0.31);
   const window = glow(0x9ac3c7);
+  if (city) surfaces.apply(glass, 'facade');
+  const time = { value: 0 };
+  vegetationWind(leaf, time);
+  vegetationWind(leafLight, time);
+  const unitBox = new THREE.BoxGeometry();
+  const trunkGeometry = new THREE.CylinderGeometry(0.18, 0.33, 3.6, 7);
+  const frondGeometry = new THREE.SphereGeometry(1, 8, 5);
+  function box(
+    width: number,
+    height: number,
+    depth: number,
+    material: THREE.Material,
+    group: THREE.Group,
+    x: number,
+    y: number,
+    z: number,
+  ): THREE.Mesh {
+    const object = mesh(unitBox, material, group, x, y, z);
+    object.scale.set(width, height, depth);
+    object.castShadow = false;
+    return object;
+  }
   const spacing = 43;
   const districts: THREE.Group[] = [];
 
@@ -39,19 +77,14 @@ export function createTerrain(
     z: number,
     scale: number,
   ): void {
-    const trunk = mesh(
-      new THREE.CylinderGeometry(0.18 * scale, 0.33 * scale, 3.6 * scale, 7),
-      bark,
-      group,
-      x,
-      y + 1.8 * scale,
-      z,
-    );
+    const trunk = mesh(trunkGeometry, bark, group, x, y + 1.8 * scale, z);
+    trunk.scale.setScalar(scale);
+    trunk.castShadow = false;
     trunk.rotation.z = 0.12;
     for (let f = 0; f < 7; f++) {
       const angle = (f * Math.PI * 2) / 7;
       const frond = mesh(
-        new THREE.SphereGeometry(1, 8, 5),
+        frondGeometry,
         f % 2 ? leaf : leafLight,
         group,
         x + Math.cos(angle) * 1.18 * scale,
@@ -59,6 +92,7 @@ export function createTerrain(
         z + Math.sin(angle) * 1.18 * scale,
       );
       frond.scale.set(1.48 * scale, 0.19 * scale, 0.48 * scale);
+      frond.castShadow = false;
       frond.rotation.order = 'YXZ';
       frond.rotation.y = -angle;
       frond.rotation.z = -0.23;
@@ -69,33 +103,7 @@ export function createTerrain(
     const district = new THREE.Group();
     parent.add(district);
     districts.push(district);
-    mesh(
-      new THREE.BoxGeometry(144, 1.2, spacing),
-      ground,
-      district,
-      0,
-      -10.7,
-      0,
-    );
-    if (!city && !desert) {
-      mesh(
-        new THREE.BoxGeometry(jungle ? 13 : 28, 0.22, spacing),
-        water,
-        district,
-        0,
-        -9.91,
-        0,
-      );
-      for (let j = 0; j < 7; j++)
-        mesh(
-          new THREE.BoxGeometry(1.4 + (j % 3) * 1.35, 0.024, 0.13),
-          foam,
-          district,
-          Math.sin(j * 5 + i) * 5.5,
-          -9.78,
-          -19 + j * 6,
-        );
-    }
+    box(144, 1.2, spacing, ground, district, 0, -10.7, 0);
     for (const side of [-1, 1]) {
       const x = side * (12 + (i % 3) * 2);
       const z = 3 - (i % 3) * 3;
@@ -104,41 +112,22 @@ export function createTerrain(
           const bx = x + side * b * 7.1;
           const bz = z + b * 7 - 7;
           const height = 11 + ((i * 11 + b * 7) % 18);
-          mesh(
-            new THREE.BoxGeometry(5.9, height, 6.7),
+          box(
+            5.9,
+            height,
+            6.7,
             b % 2 ? stone : glass,
             district,
             bx,
             -10 + height / 2,
             bz,
           );
-          mesh(
-            new THREE.BoxGeometry(6.3, 0.38, 7.1),
-            ledges,
-            district,
-            bx,
-            -10 + height,
-            bz,
-          );
+          box(6.3, 0.38, 7.1, ledges, district, bx, -10 + height, bz);
           for (let row = 1; row < height / 1.65; row++) {
             const y = -10 + row * 1.65;
-            mesh(
-              new THREE.BoxGeometry(5.95, 0.44, 6.75),
-              window,
-              district,
-              bx,
-              y,
-              bz,
-            );
+            box(5.95, 0.44, 6.75, window, district, bx, y, bz);
           }
-          mesh(
-            new THREE.BoxGeometry(6.6, 0.55, 7.5),
-            stone,
-            district,
-            bx,
-            -7.1,
-            bz,
-          );
+          box(6.6, 0.55, 7.5, stone, district, bx, -7.1, bz);
         }
         palm(district, side * 6.8, -10, z - 13, 0.85);
       } else if (desert) {
@@ -195,48 +184,47 @@ export function createTerrain(
         if (jungle) {
           const templeX = side * 15;
           for (let tier = 0; tier < 4; tier++)
-            mesh(
-              new THREE.BoxGeometry(8 - tier * 1.4, 1.1, 7 - tier * 1.25),
+            box(
+              8 - tier * 1.4,
+              1.1,
+              7 - tier * 1.25,
               tier % 2 ? ledges : stone,
               district,
               templeX,
               -3.5 + tier * 1.1,
               z + 15,
             );
-          mesh(
-            new THREE.BoxGeometry(0.94, 0.75, 0.07),
-            bark,
-            district,
-            templeX,
-            -0.2,
-            z + 16.67,
-          );
+          box(0.94, 0.75, 0.07, bark, district, templeX, -0.2, z + 16.67);
         } else {
-          const waterfall = mesh(
-            new THREE.BoxGeometry(2.1, 6, 0.24),
-            water,
-            district,
-            x,
-            -7,
-            z - 7,
-          );
-          waterfall.rotation.x = -0.17;
-          for (let stream = 0; stream < 4; stream++)
-            mesh(
-              new THREE.BoxGeometry(0.13, 5.4, 0.2),
-              foam,
-              district,
-              x - 0.71 + stream * 0.46,
-              -7,
-              z - 6.76,
-            ).rotation.x = -0.17;
+          if (fallMaterial) {
+            const waterfall = new THREE.Mesh(
+              new THREE.PlaneGeometry(2.1, 6),
+              fallMaterial,
+            );
+            waterfall.position.set(x, -7, z - 6.76);
+            waterfall.rotation.x = -0.17;
+            district.add(waterfall);
+          }
           palm(district, side * 8.5, -10, z + 12, 0.9);
         }
       }
     }
+    instanceCell(district);
     mergeStaticMeshes(district);
+    if (water)
+      district.traverse((object) => {
+        if (
+          object instanceof THREE.Mesh &&
+          object.material !== ground &&
+          object.material !== fallMaterial
+        )
+          object.layers.enable(WATER_REFLECTION_LAYER);
+      });
   }
-  return (_time, distance) => {
+  return (elapsed, distance) => {
+    time.value = elapsed;
+    if (water) water.material.uniforms.clock.value = elapsed;
+    if (fallMaterial) fallMaterial.uniforms.clock.value = elapsed;
     for (const [index, district] of districts.entries()) {
       const cycle = spacing * districts.length;
       district.position.z =

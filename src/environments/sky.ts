@@ -1,3 +1,8 @@
+import { Reflector } from 'three/addons/objects/Reflector.js';
+import { environmentLighting } from '../rendering/lighting';
+import { instanceCell } from '../rendering/instances';
+import type { SurfaceMaps } from '../rendering/surfaces';
+import { WATER_REFLECTION_LAYER } from './water';
 import { createTerrain } from './terrain';
 import { createForest } from './forest';
 import * as THREE from 'three';
@@ -9,13 +14,14 @@ import { environmentConfig } from './config';
 import type { GraphicsQuality } from '../config/graphics';
 import { GRAPHICS_PRESETS } from '../config/graphics';
 import { mat, mesh } from '../rendering/materials';
-import { mergeStaticMeshes } from '../procedural/track';
+import { mergeStaticMeshes } from '../rendering/batch';
 
 export interface SkyEnvironment {
   group: THREE.Group;
   update: (time: number, distance: number) => void;
   setMotion: (enabled: boolean) => void;
   setQuality: (quality: GraphicsQuality) => void;
+  setOptionalEffects: (level: number) => void;
   dispose: () => void;
 }
 
@@ -25,6 +31,8 @@ function gradient(configId: number): THREE.Mesh {
     new THREE.SphereGeometry(250, 24, 12),
     new THREE.ShaderMaterial({
       uniforms: {
+        uShafts: { value: 0.65 },
+        sunTint: { value: new THREE.Color(config.keyColor) },
         skyTint: { value: new THREE.Vector3(1, 1, 1) },
         skyTop: { value: new THREE.Vector3(...config.sky) },
         horizon: { value: new THREE.Vector3(...config.horizon) },
@@ -34,12 +42,39 @@ function gradient(configId: number): THREE.Mesh {
       fog: false,
       vertexShader:
         'varying vec3 vPos;void main(){vPos=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);}',
-      fragmentShader: `uniform vec3 skyTint;uniform vec3 skyTop;uniform vec3 horizon;varying vec3 vPos;void main(){float h=normalize(vPos).y;vec3 low=mix(horizon,skyTop*.65,smoothstep(-.3,.15,h));vec3 c=mix(low,skyTop,smoothstep(.02,.58,h));float sun=pow(max(0.,dot(normalize(vPos),normalize(vec3(-.45,.34,-.8)))),30.);c+=vec3(1.,.68,.35)*sun*.45;gl_FragColor=vec4(c*skyTint,1.);
-#include <tonemapping_fragment>
-#include <colorspace_fragment>}`,
+      fragmentShader: `
+        uniform vec3 skyTint;
+        uniform vec3 skyTop;
+        uniform vec3 horizon;
+        uniform vec3 sunTint;
+        uniform float uShafts;
+        varying vec3 vPos;
+        void main(){
+          vec3 ray=normalize(vPos);
+          float h=ray.y;
+          vec3 low=mix(horizon,skyTop*.65,smoothstep(-.30,.16,h));
+          vec3 c=mix(low,skyTop,smoothstep(.015,.59,h));
+          vec3 light=normalize(vec3(-.45,.52,-.8));
+          float alignment=max(0.,dot(ray,light));
+          float horizonScatter=exp(-abs(h+.025)*9.);
+          c+=sunTint*(.13*horizonScatter*pow(alignment,3.)+.22*pow(alignment,18.));
+          if (uShafts > 0.) {
+            // Integrated scattering in the sun-facing haze, at sky resolution.
+            vec3 tangent=normalize(cross(vec3(0.,1.,0.),light));
+            vec3 up=cross(light,tangent);
+            float angle=atan(dot(ray,up),dot(ray,tangent));
+            float shafts=sin(angle*13.+.4)*.33+sin(angle*21.)*.28+.55;
+            c+=sunTint*uShafts*max(0.,shafts)*pow(alignment,12.)*(1.-pow(alignment,60.))*.26;
+          }
+          c+=sunTint*.76*smoothstep(.9982,.99965,alignment);
+          gl_FragColor=vec4(c*skyTint,1.);
+          #include <tonemapping_fragment>
+          #include <colorspace_fragment>
+        }`,
     }),
   );
   sky.frustumCulled = false;
+  sky.layers.enable(WATER_REFLECTION_LAYER);
   return sky;
 }
 
@@ -117,40 +152,47 @@ function floatingRock(
   mergeStaticMeshes(group);
 }
 
-function neonCity(parent: THREE.Group): void {
+function neonCity(parent: THREE.Group, surfaces: SurfaceMaps): void {
   const dark = new THREE.MeshStandardMaterial({
     color: 0x242347,
     metalness: 0.7,
     roughness: 0.3,
   });
+  surfaces.apply(dark, 'facade');
   const cyan = new THREE.MeshBasicMaterial({ color: 0x39f5ff });
+  cyan.color.multiplyScalar(2.75);
   const violet = new THREE.MeshBasicMaterial({ color: 0xe347ff });
+  violet.color.multiplyScalar(2.45);
+  const cellCount = 3;
+  const cells = Array.from({ length: cellCount }, () => {
+    const group = new THREE.Group();
+    parent.add(group);
+    return group;
+  });
+  const cube = new THREE.BoxGeometry();
   for (let i = 0; i < 18; i++) {
     const side = i % 2 ? 1 : -1,
       z = -18 - ((i * 13) % 130),
       x = side * (9 + (i % 4) * 3.2),
       h = 8 + ((i * 17) % 19);
-    const tower = mesh(
-      new THREE.BoxGeometry(3.4 + (i % 3), h, 3.2 + (i % 2)),
-      dark,
-      parent,
-      x,
-      -8 + h / 2,
-      z,
-    );
+    const cell = cells[Math.min(cellCount - 1, Math.floor((-z - 18) / 45))];
+    const tower = mesh(cube, dark, cell, x, -8 + h / 2, z);
+    tower.scale.set(3.4 + (i % 3), h, 3.2 + (i % 2));
+    tower.castShadow = false;
     tower.rotation.y = (i % 3) * 0.16;
     for (let y = -h * 0.34; y < h * 0.4; y += 1.7)
       mesh(
-        new THREE.BoxGeometry(3.52, 0.12, 0.08),
+        cube,
         i % 2 ? cyan : violet,
-        parent,
+        cell,
         x,
         -8 + h / 2 + y,
         z + 1.63,
-      );
+      ).scale.set(3.52, 0.12, 0.08);
     if (i % 3 === 0)
       mesh(new THREE.TorusGeometry(2.3, 0.055, 6, 28), cyan, parent, x, -5, z);
   }
+  for (const cell of cells) instanceCell(cell);
   for (let i = 0; i < 5; i++) {
     const z = -22 - i * 23;
     for (const x of [-6.1, 6.1]) {
@@ -163,15 +205,15 @@ function neonCity(parent: THREE.Group): void {
         z,
       );
       pylon.rotation.z = x * 0.035;
-      mesh(
-        new THREE.TorusGeometry(1.9, 0.075, 6, 24),
-        i % 2 ? violet : cyan,
-        parent,
-        0,
-        1.2,
-        z,
-      ).scale.set(1, 0.5, 1);
     }
+    mesh(
+      new THREE.TorusGeometry(1.9, 0.075, 6, 24),
+      i % 2 ? violet : cyan,
+      parent,
+      0,
+      1.2,
+      z,
+    ).scale.set(1, 0.5, 1);
   }
   const holoMat = new THREE.MeshBasicMaterial({
     color: 0x6cfaff,
@@ -318,31 +360,44 @@ function ambientParticles(
   return animate;
 }
 
-export function createSky(scene: THREE.Scene, environment = 0): SkyEnvironment {
+export function createSky(
+  scene: THREE.Scene,
+  environment: number,
+  surfaces: SurfaceMaps,
+): SkyEnvironment {
   const config = environmentConfig(environment);
   scene.background = new THREE.Color(config.fog);
   scene.fog = new THREE.FogExp2(config.fog, config.fogDensity);
   const group = new THREE.Group();
   scene.add(group);
-  group.add(gradient(environment));
-  scene.add(new THREE.AmbientLight(config.ambient, 0.34));
-  scene.add(
-    new THREE.HemisphereLight(
-      config.hemisphereSky,
-      config.hemisphereGround,
-      config.hemisphereIntensity,
-    ),
+  const backdrop = gradient(environment);
+  group.add(backdrop);
+  const lighting = environmentLighting(config);
+  scene.environmentIntensity = 0.44;
+  const ambient = new THREE.AmbientLight(config.ambient, 0.28);
+  ambient.layers.enable(WATER_REFLECTION_LAYER);
+  scene.add(ambient);
+  const hemisphere = new THREE.HemisphereLight(
+    config.hemisphereSky,
+    config.hemisphereGround,
+    config.hemisphereIntensity,
   );
+  hemisphere.layers.enable(WATER_REFLECTION_LAYER);
+  scene.add(hemisphere);
   const sun = new THREE.DirectionalLight(config.keyColor, config.keyIntensity);
-  sun.position.set(-22, 36, -36);
+  sun.position.set(-12, 22, -21);
+  sun.target.position.set(0, 0, -6);
+  sun.layers.enable(WATER_REFLECTION_LAYER);
+  scene.add(sun.target);
   sun.castShadow = true;
   sun.shadow.mapSize.set(1024, 1024);
-  sun.shadow.camera.left = -20;
-  sun.shadow.camera.right = 20;
-  sun.shadow.camera.top = 20;
-  sun.shadow.camera.bottom = -20;
+  sun.shadow.camera.left = -12;
+  sun.shadow.camera.right = 12;
+  sun.shadow.camera.top = 15;
+  sun.shadow.camera.bottom = -15;
   sun.shadow.camera.near = 1;
-  sun.shadow.camera.far = 90;
+  sun.shadow.camera.far = 56;
+  sun.shadow.radius = 2;
   sun.shadow.normalBias = 0.025;
   scene.add(sun);
   const fill = new THREE.DirectionalLight(
@@ -350,6 +405,7 @@ export function createSky(scene: THREE.Scene, environment = 0): SkyEnvironment {
     config.fillIntensity,
   );
   fill.position.set(22, 10, -5);
+  fill.layers.enable(WATER_REFLECTION_LAYER);
   scene.add(fill);
   let followTerrain: (time: number, distance: number) => void = () => undefined;
   let update: (time: number, distance: number) => void = () => undefined;
@@ -365,7 +421,7 @@ export function createSky(scene: THREE.Scene, environment = 0): SkyEnvironment {
       updateTraffic(time);
     };
   } else if (config.decorations === 'neon-city') {
-    neonCity(group);
+    neonCity(group, surfaces);
     const updateGlints = ambientParticles(
       group,
       config.particles.color,
@@ -382,7 +438,12 @@ export function createSky(scene: THREE.Scene, environment = 0): SkyEnvironment {
     config.decorations === 'desert-safari' ||
     config.decorations === 'jungle-adventure'
   ) {
-    followTerrain = createTerrain(group, config.decorations);
+    followTerrain = createTerrain(
+      group,
+      config.decorations,
+      surfaces,
+      new THREE.Color(...config.horizon),
+    );
     followTerrain(0, 0);
     update = ambientParticles(
       group,
@@ -395,7 +456,7 @@ export function createSky(scene: THREE.Scene, environment = 0): SkyEnvironment {
           : 'drift',
     );
   } else if (config.decorations === 'sky-forest') {
-    createForest(group);
+    const windForest = createForest(group);
     createMountains(group);
     const updateIslands = createIslands(group);
     const updateMotes = ambientParticles(
@@ -406,6 +467,7 @@ export function createSky(scene: THREE.Scene, environment = 0): SkyEnvironment {
     const updateTraffic = createTraffic(group);
     update = (time, distance) => {
       updateIslands(time, distance);
+      windForest(time);
       updateMotes(time);
       updateTraffic(time);
     };
@@ -419,10 +481,21 @@ export function createSky(scene: THREE.Scene, environment = 0): SkyEnvironment {
   }
   mergeStaticMeshes(group);
   let motionEnabled = true;
+  let motionTime = 0;
+  const waters: Reflector[] = [];
+  group.traverse((object) => {
+    if (object instanceof Reflector) waters.push(object);
+  });
   return {
     group,
     setMotion: (enabled) => {
       motionEnabled = enabled;
+    },
+    setOptionalEffects: (level) => {
+      (backdrop.material as THREE.ShaderMaterial).uniforms.uShafts.value =
+        level >= 2 ? 0.74 : level === 1 ? 0.35 : 0;
+      scene.environment = level > 0 ? lighting : null;
+      for (const water of waters) water.userData.reflections = level >= 2;
     },
     setQuality: (quality) => {
       const ratio = GRAPHICS_PRESETS[quality].instanceRatio;
@@ -446,26 +519,36 @@ export function createSky(scene: THREE.Scene, environment = 0): SkyEnvironment {
       });
     },
     update: (time, distance) => {
-      followTerrain(time, distance);
+      if (motionEnabled) motionTime = time;
+      followTerrain(motionTime, distance);
       if (motionEnabled) update(time, distance);
     },
     dispose: () => {
-      scene.remove(group);
+      scene.remove(group, sun.target);
+      scene.environment = null;
+      lighting.dispose();
       const disposedMaterials = new Set<THREE.Material>();
+      const disposedGeometry = new Set<THREE.BufferGeometry>();
       const disposedTextures = new Set<THREE.Texture>();
       group.traverse((object) => {
         if (object instanceof THREE.InstancedMesh) object.dispose();
         if (object instanceof THREE.Mesh) {
-          object.geometry.dispose();
+          if (!disposedGeometry.has(object.geometry)) {
+            disposedGeometry.add(object.geometry);
+            object.geometry.dispose();
+          }
+          if (object instanceof Reflector) object.dispose();
           const materials = Array.isArray(object.material)
             ? object.material
             : [object.material];
           for (const material of materials) {
             if (disposedMaterials.has(material)) continue;
             disposedMaterials.add(material);
+            surfaces.release(material);
             for (const value of Object.values(material))
               if (
                 value instanceof THREE.Texture &&
+                !value.userData.sharedSurface &&
                 !disposedTextures.has(value)
               ) {
                 disposedTextures.add(value);

@@ -7,6 +7,7 @@ import { createSegmentPlan, type SegmentPlan } from './generator';
 import { segmentDistance, trackCenterAt, trackHeightAt } from './path';
 import { mesh } from '../rendering/materials';
 import type { GravityZone, TrackItem } from '../types/game';
+import type { SurfaceMaps } from '../rendering/surfaces';
 import type { EnvironmentConfig } from '../environments/config';
 
 export interface Segment {
@@ -106,12 +107,15 @@ function ribbon(
 ): void {
   const steps = Math.max(2, Math.round((zEnd - zStart) / 0.75));
   const positions: number[] = [];
+  const uv: number[] = [];
   const indices: number[] = [];
   for (let i = 0; i <= steps; i++) {
     const z = zStart + ((zEnd - zStart) * i) / steps;
     const y = trackHeightAt(segmentDistance(index, z)) - 1.03 + yOffset;
     const center = trackCenterAt(segmentDistance(index, z));
     positions.push(left + center, y, z, right + center, y, z);
+    // Integer repeats per segment keep UVs continuous without losing precision on long rides.
+    uv.push(left / 2.7, -z / 3, right / 2.7, -z / 3);
     if (i < steps) {
       const a = i * 2;
       indices.push(a, a + 2, a + 1, a + 1, a + 2, a + 3);
@@ -122,6 +126,7 @@ function ribbon(
     'position',
     new THREE.Float32BufferAttribute(positions, 3),
   );
+  geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
   geometry.setIndex(indices);
   geometry.computeVertexNormals();
   const surface = mesh(geometry, material, parent);
@@ -133,6 +138,7 @@ export function createTrackSegment(
   reusable?: THREE.Group,
   appearance?: EnvironmentConfig,
   marker?: 'checkpoint' | 'finish',
+  surfaces?: SurfaceMaps,
 ): Segment {
   const plan = typeof index === 'number' ? createSegmentPlan(index) : index;
   const segmentIndex = plan.index;
@@ -142,10 +148,26 @@ export function createTrackSegment(
     deck: 0x896850,
     glow: 0x54f9f0,
   };
+  function paved(
+    color: number,
+    roughness: number,
+    metalness: number,
+  ): THREE.MeshStandardMaterial {
+    if (!surfaces) return standard(color, roughness, metalness);
+    return cachedMaterial(`paved:${color}:${roughness}:${metalness}`, () => {
+      const material = new THREE.MeshStandardMaterial({
+        color,
+        roughness,
+        metalness,
+      });
+      surfaces.apply(material, 'deck');
+      return material;
+    });
+  }
   const laneSurface = [
-    standard(palette.edge, 0.38, 0.08),
-    standard(palette.center, 0.49),
-    standard(palette.edge, 0.38, 0.08),
+    paved(palette.edge, 0.64, 0.16),
+    paved(palette.center, 0.7, 0.1),
+    paved(palette.edge, 0.64, 0.16),
   ];
   const white = cachedMaterial(
     `lane-white:${palette.glow}`,
@@ -157,7 +179,7 @@ export function createTrackSegment(
         emissiveIntensity: 0.14,
       }),
   );
-  const deck = standard(palette.deck);
+  const deck = paved(palette.deck, 0.86, 0.13);
   const borderMaterials = [
     standard(palette.deck),
     standard(palette.center),
@@ -637,7 +659,17 @@ export function createTrackSegment(
           new THREE.BoxGeometry(0.6, 0.115, 0.14).rotateZ(-Math.PI / 4),
         ]);
       });
-      material = standard(color, 0.24, 0.27);
+      material = cachedMaterial(
+        `booster-glow:${color}`,
+        () =>
+          new THREE.MeshStandardMaterial({
+            color,
+            roughness: 0.29,
+            metalness: 0.22,
+            emissive: color,
+            emissiveIntensity: 1.65,
+          }),
+      );
     } else {
       const obstacle = data.obstacle ?? 'energy-barrier';
       if (obstacle === 'rotating-gate') {

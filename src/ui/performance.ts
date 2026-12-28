@@ -5,6 +5,7 @@ export interface PerformanceStats {
   geometries: number;
   textures: number;
   pixelRatio: number;
+  effects: string;
   contextAvailable: boolean;
 }
 
@@ -75,6 +76,7 @@ export class PerformanceOverlay {
       `${stats.calls} draw calls  ${stats.triangles.toLocaleString()} tris`,
       `${stats.objects} objects  ${stats.geometries} geometries  ${stats.textures} textures`,
       `DPR ${stats.pixelRatio.toFixed(2)}  JS heap ${heap}`,
+      stats.effects,
     ].join('\n');
     this.frames = 0;
     this.frameSeconds = 0;
@@ -103,8 +105,7 @@ export class PerformanceOverlay {
       maxFrameMs: this.samples.length
         ? Math.max(...this.samples.map((sample) => sample.frameMs))
         : 0,
-      geometryDrift:
-        first && last ? last.geometries - first.geometries : 0,
+      geometryDrift: first && last ? last.geometries - first.geometries : 0,
       ...(first?.heapMb !== undefined && last?.heapMb !== undefined
         ? { heapDriftMb: last.heapMb - first.heapMb }
         : {}),

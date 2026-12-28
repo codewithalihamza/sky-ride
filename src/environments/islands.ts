@@ -1,7 +1,9 @@
 import * as THREE from 'three';
 import { mat, mesh } from '../rendering/materials';
 import { grassTexture } from './textures';
-import { mergeStaticMeshes } from '../procedural/track';
+import { mergeStaticMeshes } from '../rendering/batch';
+import { instanceCell, vegetationWind } from '../rendering/instances';
+import { waterfallSurface } from './water';
 
 const soil = new THREE.MeshStandardMaterial({
   vertexColors: true,
@@ -17,20 +19,13 @@ const grassTop = new THREE.MeshStandardMaterial({
 });
 const bark = mat(0x796049, 0.95);
 const leaves = [mat(0x5ba669, 0.9), mat(0x70bd65, 0.9), mat(0x8fc56b, 0.9)];
-const waterMat = new THREE.ShaderMaterial({
-  transparent: true,
-  depthWrite: false,
-  side: THREE.DoubleSide,
-  uniforms: { uTime: { value: 0 } },
-  vertexShader:
-    'varying vec2 vUv; void main(){vUv=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);}',
-  fragmentShader: `varying vec2 vUv;uniform float uTime;
-    void main(){float flow=sin(vUv.x*36.+vUv.y*15.-uTime*5.)*.15+sin(vUv.x*68.-vUv.y*24.+uTime*7.)*.09;
-    float edge=smoothstep(0.,.16,vUv.x)*smoothstep(0.,.16,1.-vUv.x);
-    float streak=smoothstep(.62,.86,fract(vUv.x*9.+sin(vUv.y*5.-uTime*2.)*.17));
-    vec3 c=mix(vec3(.08,.64,.72),vec3(.68,1.,.97),.35+flow+streak*.25);
-    gl_FragColor=vec4(c,edge*(.8+streak*.18));}`,
-});
+const windTime = { value: 0 };
+const canopy = mat(0xffffff, 0.88);
+vegetationWind(canopy, windTime);
+vegetationWind(turfLight, windTime);
+const canopyGeometry = new THREE.IcosahedronGeometry(0.62, 1);
+const leafTints = leaves.map((material) => material.color.clone());
+const waterMat = waterfallSurface(0x48d4df);
 
 function foundation(radius: number, seed: number): THREE.BufferGeometry {
   const positions: number[] = [],
@@ -90,17 +85,17 @@ function tree(
     z,
   );
   trunk.rotation.z = Math.sin(seed * 4) * 0.15;
-  const canopyGeometry = new THREE.IcosahedronGeometry(0.62 * size, 1);
   for (let j = 0; j < 4; j++) {
     const crown = mesh(
       canopyGeometry,
-      leaves[(seed + j) % leaves.length],
+      canopy,
       parent,
       x + (j - 1.5) * 0.38 * size,
       (1.65 + Math.sin(j * 2.1) * 0.22) * size,
       z + Math.sin(j * 3) * 0.24 * size,
     );
-    crown.scale.set(1.2, 0.78, 1.08);
+    crown.scale.set(1.2, 0.78, 1.08).multiplyScalar(size);
+    crown.userData.instanceTint = leafTints[(seed + j) % leafTints.length];
   }
 }
 
@@ -173,6 +168,7 @@ function island(
   }
   grass.instanceMatrix.needsUpdate = true;
   grass.castShadow = false;
+  grass.userData.qualityMaxInstances = 54;
   group.add(grass);
   if (radius > 2.6) {
     tree(group, -radius * 0.2, -radius * 0.25, 0.8 + radius * 0.1, seed);
@@ -207,6 +203,7 @@ function island(
     );
     lip.rotation.y = 0.1;
   }
+  instanceCell(group);
   mergeStaticMeshes(group);
   return group;
 }
@@ -242,7 +239,10 @@ export function createIslands(
     entry.group.userData.qualityMinRatio = index % 2 === 0 ? 0.4 : 0.65;
   });
   return (time, distance, animate = true) => {
-    if (animate) waterMat.uniforms.uTime.value = time;
+    if (animate) {
+      waterMat.uniforms.clock.value = time;
+      windTime.value = time;
+    }
     for (const entry of islands) {
       const position = entry.z + distance * 0.58 + 140;
       entry.group.position.z = (((position % 160) + 160) % 160) - 140;
